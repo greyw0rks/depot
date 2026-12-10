@@ -39,7 +39,7 @@ The 3% fee is calculated on gross rewards in base units. Cardano settlement outp
 | DEPOT spending address | `addr_test1wz873y98w6x3c59u57e0xt6qejegjtdyp7cytu3zweszh0sexnq8p` |
 | Campaign and position token policy | `8fe890a7768d1c50bca7b2f32f40ccb2892da40fb045f22276602bbe` |
 | Minswap V2 ADA / MIN LP unit | `d6aae2059baee188f74917493cf7637e679cd219bdfbbf4dcbeb1d0b6c3ea488e6ff940bb6fb1b18fd605b5931d9fefde6440117015ba484cf321200` |
-| Reference-script publication | Awaiting test ADA at the deployment wallet. |
+| Reference-script publication | [Confirmed Preprod transaction, output #0](https://preprod.cardanoscan.io/transaction/8fa776038b1cdfdf35369c2bf2cbf79031be5c37a1f055868ce6c2c6f2dc22e1) |
 
 The spending address and policy come from the same Plutus V3 script. Its parameters fix the eligible LP asset and the fee receiver. The first authenticated pool output checked against Preprod is linked here. [Minswap ADA / MIN pool output #1](https://preprod.cardanoscan.io/transaction/07d1f9edd377a4a8fe300b9b5cc1edaa8cae3437376e4d0d797f095a380a7c7f)
 
