@@ -98,7 +98,7 @@ teardown() {
   trap - EXIT INT TERM # run once, even when a signal's exit re-fires EXIT
   if [ "$status" -ne 0 ]; then
     echo "Recent devnet log:"
-    tail -n 80 "$LOG" 2>/dev/null || true
+    tail -n 80 "$LOG" 2>/dev/null | sed '/Payment Key\|Staking Key\|Mnemonic/d' || true
   fi
   echo "Tearing down the ephemeral devnet ..."
   stop_devnet
@@ -122,7 +122,7 @@ else
 fi
 DEVNET_PID=$!
 
-echo "Waiting for the devnet node, indexer and faucet (up to 150s) ..."
+echo "Waiting for the devnet node, indexer and faucet (up to 7 minutes on a cold start) ..."
 node -e "
 const url = '${API_URL}blocks/latest';
 const adminUrl = 'http://localhost:10000/local-cluster/api/admin/devnet/tip';
@@ -130,7 +130,7 @@ const faucetUrl = 'http://localhost:10000/local-cluster/api/addresses/topup';
 // An enterprise address with an all-zero key hash. Nobody can spend from it,
 // so the probe's ADA never shows up in a test wallet.
 const probeAddress = 'addr_test1vqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqd9tg5t';
-const deadline = Date.now() + 150000;
+const deadline = Date.now() + 420000;
 let firstHeight;
 let chainReady = false;
 let lastFaucet = 'no response';

@@ -71,9 +71,9 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 `spec/` holds the protocol's specification as plain Markdown: actors, assets, validators, transactions and invariants. It is the statement of intent the code is reviewed against. **Read the relevant spec before changing a validator or transaction, and update it in the same change.** If the code and the spec disagree, flag it rather than silently picking one.
 
-## The worked example
+## Liquidity commitments
 
-Every generated project ships the **same** worked example — a **gift card**: a one-shot minting policy that mints a unique token gated by a specific UTxO, plus a `redeem` validator that releases a locked gift when the token is burned. On- and off-chain sides share the same parameter ABI through the blueprint, which is why the project builds and its tests pass out of the box. Use it as the template for real logic; replace it, don't accrete around it. Its human-readable specification, when present, is under [`spec/`](spec/).
+DEPOT reserves capped rewards for fixed-term LP commitments. The [protocol specification](spec/liquidity-commitments.md) describes each transition. The Next.js frontend imports the MeshJS library's public package and connects to Preprod. Run it with `just frontend`.
 
 ## Cardano knowledge: use cardano-dev-skills
 

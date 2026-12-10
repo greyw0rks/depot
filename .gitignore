@@ -2,6 +2,16 @@
 /target/
 build/
 dist/
+/blueprint/plutus.json
+/on-chain/plutus.json
+/.next/
+/frontend/.next/
+/frontend/next-env.d.ts
+*.tsbuildinfo
+.yaci-devnet.log
+yaci-cli.history
+/logs/
+/devnet/logs/
 # Generated code (e.g. blueprint bundled into the off-chain library)
 *.generated.ts
 

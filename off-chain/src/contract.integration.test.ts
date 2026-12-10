@@ -1,144 +1,133 @@
-import { existsSync } from "node:fs";
-
-import { config as loadDotenv } from "dotenv";
-import { MeshWallet, YaciProvider } from "@meshsdk/core";
+import { deserializeAddress, mint, output, resolveNativeScriptHash, TxBuilder, YaciProvider, type BuiltTx } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
+import { Depot } from "./contract.js";
+import { cumulativeFee, type Live, type Position } from "./data.js";
+import { localNetwork, testWallet } from "./node.js";
 
-import { GiftCardContract, hasBundledBlueprint } from "./contract.js";
-import { resolveNetwork } from "./node.js";
+const indexer = process.env.INDEXER_URL?.trim();
+const admin = process.env.YACI_ADMIN_URL?.trim() || "http://localhost:10000";
 
-// End-to-end integration test: a full mint→lock→redeem round-trip against a
-// real local devnet (Yaci DevKit). It is gated so it runs ONLY when a devnet is
-// available and the on-chain blueprint has been built:
-//
-//   • INDEXER_URL — written to ../.env by `just -f test/Justfile dev`, or
-//     exported by the testing component's ephemeral `just test`.
-//   • a bundled blueprint — produced by the on-chain `just build`.
-//
-// Otherwise it skips, so `just test` stays green with no devnet. This file ends
-// in `.test.ts`, so it is excluded from the library build (tsconfig) and never
-// reaches the importable package — only the unit-tested `contract.ts` does.
-
-for (const path of ["../.env", ".env.local", ".env"]) {
-  if (existsSync(path)) loadDotenv({ path, override: false });
-}
-
-const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
-const adminUrl = (process.env.YACI_ADMIN_URL ?? "http://localhost:10000").trim();
-const canRun = indexerUrl !== "" && hasBundledBlueprint();
-
-// When set (by the end-to-end CI smoke test), a skip is a failure — but only
-// once a devnet is actually live (INDEXER_URL set). The top-level `just test`
-// also runs this suite standalone with no devnet (blank INDEXER_URL) before the
-// devnet phase; that skip is expected and must stay green. So strict mode fails
-// only when the devnet is up yet the round-trip still can't run (e.g. the
-// on-chain blueprint wasn't bundled) — a real, actionable breakage.
-const requireDevnet = (process.env.CARDANO_INIT_REQUIRE_DEVNET ?? "").trim() !== "";
-
-if (requireDevnet && indexerUrl !== "" && !hasBundledBlueprint()) {
-  describe("GiftCard round-trip on a Yaci devnet", () => {
-    it("must run under CARDANO_INIT_REQUIRE_DEVNET (devnet is live)", () => {
-      throw new Error(
-        "Devnet is live but no bundled blueprint — build the on-chain component first.",
-      );
-    });
-  });
-}
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Poll `fn` until `ok(result)` or we run out of tries. */
-async function poll<T>(
-  fn: () => Promise<T>,
-  ok: (v: T) => boolean,
-  tries = 60,
-  ms = 1000,
-): Promise<T> {
-  let last!: T;
-  for (let i = 0; i < tries; i++) {
-    last = await fn();
-    if (ok(last)) return last;
-    await wait(ms);
+async function waitFor<T>(read: () => Promise<T | undefined>, detail: string, timeout = 90_000): Promise<T> {
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    const found = await read();
+    if (found !== undefined) return found;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-  throw new Error("timed out waiting for the devnet to reach the expected state");
+  throw new Error("Timed out waiting for " + detail);
 }
 
-/**
- * Wait until a submitted tx is on-chain (its outputs are queryable). The
- * indexer returns 404 for a not-yet-included tx, so tolerate errors and retry.
- */
-async function confirmed(
-  provider: YaciProvider,
-  txHash: string,
-  tries = 60,
-  ms = 1000,
-): Promise<void> {
-  for (let i = 0; i < tries; i++) {
-    try {
-      const utxos = await provider.fetchUTxOs(txHash);
-      if (utxos.length > 0) return;
-    } catch {
-      // not indexed yet — keep waiting
+describe.skipIf(!indexer)("DEPOT lifecycle on Yaci", () => {
+  it("reserves two positions, pays vested incentives and fees, then releases LP and refunds the remainder", async () => {
+    const provider = new YaciProvider(indexer!, admin);
+    const network = await localNetwork(provider);
+    const [issuer, providerA, providerB, treasury] = await Promise.all([
+      testWallet(provider), testWallet(provider), testWallet(provider), testWallet(provider),
+    ]);
+    const [issuerAddress, addressA, addressB, feeReceiver] = await Promise.all([
+      issuer.getChangeAddress(), providerA.getChangeAddress(), providerB.getChangeAddress(), treasury.getChangeAddress(),
+    ]);
+    for (const address of [issuerAddress, addressA, addressB]) {
+      for (const ada of ["10", "500"]) {
+        let submitted = false;
+        const lovelace = (BigInt(ada) * 1_000_000n).toString();
+        await waitFor(async () => {
+          const outputs = await provider.fetchAddressUTxOs(address);
+          if (outputs.some((u) => u.output.amount.some((a) =>
+            a.unit === "lovelace" && a.quantity === lovelace))) return true;
+          if (!submitted) {
+            // The previous faucet transaction can still be indexing its change.
+            submitted = await provider.addressTopup(address, ada).then(() => true, () => false);
+          }
+          return undefined;
+        }, ada + " test ADA at " + address);
+      }
     }
-    await wait(ms);
-  }
-  throw new Error(`tx ${txHash} was not confirmed on the devnet in time`);
-}
 
-(canRun ? describe : describe.skip)("GiftCard round-trip on a Yaci devnet", () => {
-  it("mints + locks a gift card, then redeems it", async () => {
-    const provider = new YaciProvider(indexerUrl, adminUrl);
+    async function submit(tx: BuiltTx) {
+      await tx.sign();
+      await tx.submit();
+      return waitFor(async () => {
+        try {
+          const outputs = await provider.fetchUTxOs(tx.txHash);
+          return outputs.length ? outputs : undefined;
+        } catch {
+          return undefined;
+        }
+      }, tx.txHash);
+    }
 
-    // A fresh throwaway wallet — no seed phrase needed, the devnet faucet funds
-    // it. (brew() returns the mnemonic words; tolerate string or string[].)
-    const brewed = MeshWallet.brew();
-    const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
-    const wallet = new MeshWallet({
-      networkId: 0,
-      fetcher: provider,
-      submitter: provider,
-      key: { type: "mnemonic", words },
-    });
-    await wallet.init();
-    const address = await wallet.getChangeAddress();
+    const fixturePolicy = { type: "sig" as const, keyHash: deserializeAddress(issuerAddress).pubKeyHash };
+    const policy = resolveNativeScriptHash(fixturePolicy);
+    const lp = "4c50";
+    const reward = "74555344";
+    const lpUnit = policy + lp;
+    const rewardUnit = policy + reward;
+    const builder = new TxBuilder({ network, provider });
+    await submit(await builder.build([
+      mint.native({ script: fixturePolicy, assets: { [lp]: 120n, [reward]: 100_000_000n } }),
+      output({ address: issuerAddress, value: { [rewardUnit]: 100_000_000n } }),
+      output({ address: addressA, value: { [lpUnit]: 60n } }),
+      output({ address: addressB, value: { [lpUnit]: 60n } }),
+    ], { payer: issuer }));
 
-    // Fund from the faucet: a small UTxO usable as collateral + a large one to
-    // spend. NOTE: Yaci's topup amount is in ADA, not lovelace. Wait until both
-    // UTxOs are indexed before building a transaction.
-    await provider.addressTopup(address, "10"); // 10 ADA (collateral)
-    await provider.addressTopup(address, "10000"); // 10,000 ADA (funds)
-    await poll(
-      () => provider.fetchAddressUTxOs(address),
-      (utxos) => utxos.length >= 2,
-    );
+    const depot = new Depot({ lpUnit, feeReceiver }, provider, { network, ttlSlots: 25 });
+    const terms = {
+      rewardUnit, budget: 100_000_000n, capacity: 100n, minimum: 10n,
+      closesAt: (await depot.tip()).time + 130_000, duration: 75_000,
+    };
+    await submit(await depot.fund(issuer, terms));
+    const campaign = await waitFor(async () => (await depot.list()).campaigns[0], "the funded campaign");
+    expect(campaign.availableReward).toBe(100_000_000n);
 
-    const network = await resolveNetwork(
-      {
-        network: "preview",
-        networkId: 0,
-        provider: { kind: "yaci", url: indexerUrl, adminUrl },
-        mnemonic: words,
-      },
-      provider,
-    );
-    const contract = new GiftCardContract({ provider, network, wallet });
+    await submit(await depot.commit(providerA, campaign, 30n));
+    const afterA = await waitFor(async () => {
+      const next = (await depot.list()).campaigns[0];
+      return next?.availableUnits === 70n ? next : undefined;
+    }, "provider A’s reservation");
+    await submit(await depot.commit(providerB, afterA, 20n));
+    const market = await waitFor(async () => {
+      const next = await depot.list();
+      return next.campaigns[0]?.availableUnits === 50n && next.positions.length === 2 ? next : undefined;
+    }, "both positions");
+    expect(market.campaigns[0].availableReward).toBe(50_000_000n);
+    expect(market.positions.map((position) => position.gross).sort()).toEqual([20_000_000n, 30_000_000n]);
 
-    // Create: mint a unique token and lock 5 ADA at the redeem script address.
-    const create = await contract.createGiftCard("IntegrationGift", {
-      lovelace: 5_000_000n,
-    });
-    await create.sign();
-    await create.submit();
-    await confirmed(provider, create.txHash);
+    const posA = market.positions.find((position) => position.owner === addressA)!;
+    const posB = market.positions.find((position) => position.owner === addressB)!;
+    await expect(depot.redeem(providerA, posA)).rejects.toThrow("has not reached maturity");
+    await waitFor(async () => (await depot.tip()).time >= posA.startsAt + 20_000 ? true : undefined,
+      "partial vesting");
+    const claim = await submit(await depot.claim(providerA, posA));
+    const updatedA = await waitFor(async () => {
+      const next = (await depot.list()).positions.find((position) => position.id === posA.id);
+      return next && next.claimed > 0n ? next : undefined;
+    }, "the claimed position");
+    expect(updatedA.claimed).toBeLessThan(updatedA.gross);
+    const feePaid = (outs: typeof claim) => BigInt(outs
+      .find((u) => u.output.address === feeReceiver)?.output.amount
+      .find((asset) => asset.unit === rewardUnit)?.quantity ?? "0");
+    expect(feePaid(claim)).toBe(cumulativeFee(updatedA.claimed));
 
-    const giftUtxo = await contract.getGiftCardUtxo(create.txHash);
-    expect(giftUtxo, "the create tx should produce a gift-card UTxO").toBeDefined();
+    await waitFor(async () => (await depot.tip()).time >= terms.closesAt ? true : undefined,
+      "enrollment to close", 150_000);
+    const refund = await submit(await depot.refund(issuer, market.campaigns[0]));
+    expect(refund.some((u) => u.output.address === issuerAddress &&
+      u.output.amount.some((a) => a.unit === rewardUnit && a.quantity === "50000000"))).toBe(true);
+    expect((await depot.list()).positions).toHaveLength(2);
 
-    // Redeem: burn the token and release the locked assets back to the wallet.
-    const redeem = await contract.redeemGiftCard(giftUtxo!);
-    await redeem.sign();
-    await redeem.submit();
-    await confirmed(provider, redeem.txHash);
-    expect(redeem.txHash).toMatch(/^[0-9a-f]{64}$/);
-  }, 180_000);
+    async function redeem(position: Live<Position>, wallet: typeof providerA) {
+      await waitFor(async () => (await depot.tip()).time >= position.maturesAt ? true : undefined, "maturity");
+      const redeemed = await submit(await depot.redeem(wallet, position));
+      expect(redeemed.some((u) => u.output.address === position.owner &&
+        u.output.amount.some((a) => a.unit === lpUnit && a.quantity === position.units.toString()))).toBe(true);
+      return feePaid(redeemed);
+    }
+    const totalFees = feePaid(claim) + await redeem(updatedA, providerA) + await redeem(posB, providerB);
+    expect(totalFees).toBe(1_500_000n);
+    await waitFor(async () => {
+      const final = await depot.list();
+      return final.campaigns.length === 0 && final.positions.length === 0 ? final : undefined;
+    }, "all positions and the campaign to close");
+  }, 360_000);
 });

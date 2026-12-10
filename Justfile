@@ -31,10 +31,10 @@ test-off-chain:
 # --- Devnet (Yaci DevKit) ---
 test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
-    @just -f devnet/Justfile test
+    @CARDANO_INIT_REQUIRE_DEVNET=1 just -f devnet/Justfile test
 
 # --- Aggregate tasks ---
-build: build-on-chain build-off-chain
+build: build-on-chain build-off-chain build-frontend
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
@@ -43,9 +43,19 @@ build: build-on-chain build-off-chain
 test: build-on-chain test-on-chain test-off-chain test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
+install-frontend:
+    @if [ ! -d frontend/node_modules ] || [ frontend/package-lock.json -nt frontend/node_modules ]; then npm --prefix frontend ci --no-audit --no-fund; fi
+
+build-frontend: install-frontend
+    @npm --prefix frontend run build
+
+frontend: build-on-chain build-off-chain install-frontend
+    @npm --prefix frontend run dev
+
 clean:
     just -f on-chain/Justfile clean
     just -f off-chain/Justfile clean
     just -f devnet/Justfile clean
+    rm -rf frontend/.next frontend/node_modules
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
