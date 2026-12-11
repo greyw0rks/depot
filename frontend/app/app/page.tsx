@@ -6,6 +6,10 @@ import {
   Plus, RotateCw, Wallet, X, ClipboardList,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { abbreviated, dateLabel, format, reward, timeLabel } from "./display";
+import { IssuerDashboard } from "./issuer";
+import { Marketplace } from "./marketplace";
+import "./workspace.css";
 import { explorer, type CampaignView, type MarketView, type PositionView, type Ref, type CampaignReport, type LpOrderStatus, type ReportingView, type TransactionReview } from "../../lib/view";
 
 type WalletApi = {
@@ -28,9 +32,9 @@ const nav = [
   { name: "Activity", icon: History },
 ] as const;
 const subtitles: Record<Page, string> = {
-  Market: "Find funded campaigns for the ADA / MIN pool.",
+  Market: "Explore funded campaigns and compare rewards, available capacity, and lock periods.",
   Positions: "Track your locked LP units, vested rewards, and maturity dates.",
-  "Issuer desk": "Set a budget and buy a defined number of LP unit-days.",
+  "Issuer desk": "Fund liquidity campaigns and track commitments, reward balances, and settlement.",
   "Campaign reports": "Review campaign commitments and settlement history.",
   Activity: "Follow submitted transactions and verify them on Cardano.",
 };
@@ -38,29 +42,6 @@ const actions: Record<Action, string> = {
   fund: "Fund campaign", commit: "Commit LP units", claim: "Claim vested rewards",
   redeem: "Redeem LP and rewards", refund: "Refund unused rewards", acquire: "Acquire Minswap LP",
 };
-const format = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
-const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
-
-function abbreviated(value: string, length = 9) {
-  return value.slice(0, length) + "…" + value.slice(-5);
-}
-function dateLabel(time: number) {
-  return date.format(time) + " UTC";
-}
-function timeLabel(ms: number) {
-  const minutes = ms / 60_000;
-  if (minutes < 1) return format.format(ms / 1000) + " sec";
-  if (minutes < 60) return format.format(minutes) + " min";
-  if (minutes < 1440) return new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(minutes / 60) + " hr";
-  return new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(minutes / 1440) + " days";
-}
-function reward(amount: string | bigint, unit: string, market: Pick<MarketView, "rewards">) {
-  const n = BigInt(amount);
-  const label = unit === "lovelace" ? "ADA" : unit === market.rewards.USDC ? "tUSDC" : "";
-  if (!label) return format.format(n) + " units";
-  const fraction = (n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-  return format.format(n / 1_000_000n) + (fraction ? "." + fraction : "") + " " + label;
-}
 function decimalUnits(text: string) {
   if (!/^\d{1,14}(?:\.\d{1,6})?$/.test(text)) return undefined;
   const [whole, fraction = ""] = text.split(".");
@@ -126,7 +107,7 @@ export default function DepotApp() {
   const [walletMenu, setWalletMenu] = useState(false);
   const [wallets, setWallets] = useState<[string, Extension][]>([]);
   const [selected, setSelected] = useState<string>();
-  const [units, setUnits] = useState("");
+  const [units, setUnits] = useState<string>();
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean; hash?: string }>();
   const [prepared, setPrepared] = useState<{ action: Action; address: string; review: TransactionReview }>();
@@ -173,7 +154,7 @@ export default function DepotApp() {
       const id = params.get("campaign");
       const opportunity = params.get("opportunity");
       setSelected(opportunity && /^[a-f0-9]{64}$/.test(opportunity) ? opportunity : undefined);
-      setUnits("");
+      setUnits(undefined);
       if (id && /^[a-f0-9]{64}$/.test(id)) {
         setReportId(id);
         setPage("Campaign reports");
@@ -188,12 +169,13 @@ export default function DepotApp() {
     return () => window.removeEventListener("popstate", restore);
   }, []);
 
+  const needReports = page === "Campaign reports" || page === "Activity" || (page === "Issuer desk" && Boolean(account));
   useEffect(() => {
-    if (page !== "Campaign reports" && page !== "Activity") return;
+    if (!needReports) return;
     void refreshReports();
     const timer = window.setInterval(() => { void refreshReports(); }, 35_000);
     return () => window.clearInterval(timer);
-  }, [page, refreshReports]);
+  }, [needReports, refreshReports]);
 
   useEffect(() => {
     if (!account || page !== "Market") return;
@@ -232,6 +214,7 @@ export default function DepotApp() {
     setSelected(undefined);
     setPrepared(undefined);
     const url = new URL(window.location.href);
+    url.hash = "";
     url.searchParams.delete("opportunity");
     if (id) url.searchParams.set("campaign", id);
     else url.searchParams.delete("campaign");
@@ -326,7 +309,7 @@ export default function DepotApp() {
       setPrepared(undefined);
       setSelected(undefined);
       await refresh();
-      if (page === "Campaign reports" || page === "Activity") await refreshReports();
+      if (needReports) void refreshReports();
     } catch (error) {
       setNotice({ text: messageOf(error), error: true });
     } finally {
@@ -338,7 +321,6 @@ export default function DepotApp() {
     BigInt(campaign.availableUnits) >= BigInt(campaign.minimum)) ?? [];
   const poolUnits = market?.positions.reduce((total, position) => total + BigInt(position.units), 0n) ?? 0n;
   const owned = market?.positions.filter((position) => account?.addresses.has(position.owner)) ?? [];
-  const issued = market?.campaigns.filter((campaign) => account?.addresses.has(campaign.issuer)) ?? [];
   const active = open.find((campaign) => campaign.id === selected);
   const indexed = reporting?.activity ?? [];
   const history = [
@@ -369,7 +351,9 @@ export default function DepotApp() {
     });
   }
 
-  return <div className="shell">
+  const editorial = page === "Market" || page === "Issuer desk";
+
+  return <div className={editorial ? "shell editorial-workspace" : "shell"}>
     <aside className="sidebar">
       <a href="/" className="brand" aria-label="DEPOT home"><span className="mark" aria-hidden><i /><i /><i /></span>DEPOT</a>
       <nav aria-label="DEPOT workspace">
@@ -387,7 +371,10 @@ export default function DepotApp() {
       <header className="topbar">
         <div className="top-label environment"><i /> Cardano Preprod</div>
         <div className="top-actions">
-          <button className="icon-button" onClick={() => void refresh(true)} aria-label="Refresh Preprod data" title="Refresh Preprod data" disabled={loading}><RotateCw size={17} /></button>
+          <button className="icon-button" onClick={() => {
+            void refresh(true);
+            if (needReports) void refreshReports();
+          }} aria-label="Refresh Preprod data" title="Refresh Preprod data" disabled={loading}><RotateCw size={17} /></button>
           <div className="wallet-area">
             <button className="button neutral" disabled={Boolean(pending)} aria-expanded={walletMenu} onClick={() => {
               setWallets(installedWallets());
@@ -407,9 +394,12 @@ export default function DepotApp() {
         </div>
       </header>
       <div className="content">
-        <div className="page-title">
-          <div><h1>{page === "Market" ? "Liquidity marketplace" : page}</h1><p>{subtitles[page]}</p></div>
-          {page === "Market" && <button className="button primary" onClick={() => navigate("Issuer desk")}><Plus size={18} />Create campaign</button>}
+        <div className={editorial ? "page-title workspace-title" : "page-title"}>
+          <div>
+            {editorial && <p className="workspace-eyebrow">{page === "Market" ? "Provider marketplace" : "Issuer dashboard"}</p>}
+            <h1>{page === "Market" ? "Discover liquidity opportunities" : page}</h1><p>{subtitles[page]}</p>
+          </div>
+          {page === "Issuer desk" && market && <a className="button primary" href="#fund-campaign"><Plus size={17} aria-hidden />Create campaign</a>}
         </div>
 
         {pending && <div className="callout" role="status"><Clock3 size={17} />{pending}</div>}
@@ -425,7 +415,7 @@ export default function DepotApp() {
         {!market && loading && <section className="skeleton" aria-busy="true" aria-label="Loading Cardano Preprod" />}
 
         {page === "Market" && market && <>
-          <section className="pool-bar" aria-label="Supported pool">
+          <section className="pool-bar workspace-card" aria-label="Supported pool">
             <div className="pool-symbol" aria-hidden><span>₳</span><span>MIN</span></div>
             <div><h2>{market.pool.pair}</h2><p>{market.pool.dex} <span className="separator">·</span> <span className="positive">Verified pool</span></p></div>
             <dl className="pool-stats">
@@ -435,9 +425,9 @@ export default function DepotApp() {
             </dl>
             <OpenOutput refData={market.pool.ref} />
           </section>
-          <section className="surface acquire-panel" aria-labelledby="acquire-heading">
+          <section className="surface acquire-panel workspace-card" aria-labelledby="acquire-heading">
             <div className="section-title">
-              <div><h2 id="acquire-heading">Get Minswap LP tokens</h2>
+              <div><h2 id="acquire-heading" tabIndex={-1}>Get Minswap LP tokens</h2>
                 <p>{lpBalance === undefined ? "Provide test ADA to the verified ADA / MIN pool." : format.format(BigInt(lpBalance)) + " eligible LP units in your wallet"}</p></div>
               <button type="button" className="button neutral" aria-expanded={showAcquisition}
                 onClick={() => setShowAcquisition(!showAcquisition)}>{showAcquisition ? "Hide form" : "Add liquidity"}</button>
@@ -462,24 +452,22 @@ export default function DepotApp() {
               </div>
             </div>}
           </section>
-          <div className="section-title"><h2>Funded campaigns</h2></div>
-          {open.length === 0 ? <div className="empty">
-            <Boxes size={23} aria-hidden /><div><h3>No campaigns are open</h3><p>Fund a reward budget for this pool to start accepting LP commitments.</p></div>
-            <button className="button text" onClick={() => navigate("Issuer desk")}>Create the first campaign <ArrowRight size={17} /></button>
-          </div> : <div className="table-wrap"><table>
-            <thead><tr><th>Campaign</th><th>Reward remaining</th><th>LP capacity left</th><th>Lock period</th><th><span className="sr">Action</span></th></tr></thead>
-            <tbody>{open.map((campaign) => <tr key={campaign.id}>
-              <td><strong>{market.pool.pair}</strong><small className="mono">{abbreviated(campaign.id)}</small></td>
-              <td>{reward(campaign.availableReward, campaign.rewardUnit, market)}</td>
-              <td>{format.format(BigInt(campaign.availableUnits))} LP</td><td>{timeLabel(campaign.duration)}</td>
-              <td><button className="button neutral" onClick={() => { setSelected(campaign.id); setUnits(campaign.minimum); }}>View terms <ArrowRight size={15} /></button></td>
-            </tr>)}</tbody>
-          </table></div>}
-          {active && <CommitPanel campaign={active} market={market} units={units} setUnits={setUnits} balance={lpBalance}
-            acquire={() => { setSelected(undefined); setShowAcquisition(true); document.getElementById("acquire-heading")?.scrollIntoView(); }}
-            busy={transactionBusy}
-            close={() => setSelected(undefined)} submit={() => void transact("commit", { id: active.id, units })} />}
-          <section className="verified">
+          <Marketplace market={market} open={open} selected={selected} busy={transactionBusy}
+            create={() => navigate("Issuer desk")}
+            select={(campaign) => {
+              setSelected(campaign.id);
+              setUnits(campaign.minimum);
+            }}
+            commitment={active && <CommitPanel key={active.id} campaign={active} market={market} units={units ?? active.minimum}
+              setUnits={setUnits} balance={lpBalance}
+              acquire={() => {
+                setSelected(undefined);
+                setShowAcquisition(true);
+                document.getElementById("acquire-heading")?.focus();
+              }}
+              busy={transactionBusy} close={() => setSelected(undefined)}
+              submit={() => void transact("commit", { id: active.id, units: units ?? active.minimum })} />} />
+          <section className="verified workspace-card">
             <div><h2>Verify DEPOT on-chain</h2><p>Campaign budgets and LP positions are held by the same Preprod validator.</p></div>
             <div className="verified-links">
               <a href={explorer + "/address/" + market.addresses.script} target="_blank" rel="noreferrer" className="explorer-link">Script address <ArrowUpRight size={14} /></a>
@@ -489,7 +477,10 @@ export default function DepotApp() {
         </>}
 
         {page === "Issuer desk" && market && <>
-          <form onSubmit={fund} className="surface fund-form">
+          <IssuerDashboard market={market} addresses={account?.addresses} reporting={reporting}
+            reportError={reportError} busy={transactionBusy} retry={() => void refreshReports()}
+            reports={(id) => navigate("Campaign reports", id)} refund={(id) => void transact("refund", { id })} />
+          <form id="fund-campaign" onSubmit={fund} className="surface fund-form workspace-card">
             <div className="section-title"><div><h2>Fund a campaign</h2><p>LP eligibility is fixed to the verified {market.pool.pair} pool.</p></div></div>
             <div className="fields">
               <label>Reward asset<select name="rewardUnit"><option value="lovelace">ADA</option><option value={market.rewards.USDC}>tUSDC</option></select></label>
@@ -499,17 +490,9 @@ export default function DepotApp() {
               <label>Enrollment window (minutes)<input name="enrollment" type="number" min="2" defaultValue="20" step="1" required /></label>
               <label>Commitment duration (minutes)<input name="duration" type="number" min="1" defaultValue="15" step="1" required /></label>
             </div>
-            <div className="form-foot"><p>Rewards are reserved at the published rate. The issuer recovers the remaining budget and the 4 ADA deposit when enrollment closes.</p>
+            <div className="form-foot"><p>Rewards are reserved at the published rate. The issuer recovers the remaining budget and the {reward(market.terms.deposit, "lovelace", market)} deposit when enrollment closes.</p>
               <button className="button primary" disabled={transactionBusy} type="submit">Review funding <ArrowRight size={16} /></button></div>
           </form>
-          <div className="section-title"><h2>Your campaigns</h2><button className="button neutral" onClick={() => navigate("Campaign reports")}>Campaign reports</button></div>
-          {issued.length ? <div className="table-wrap"><table><thead><tr><th>Campaign</th><th>Unused rewards</th><th>Enrollment closes</th><th><span className="sr">Action</span></th></tr></thead>
-            <tbody>{issued.map((campaign) => <tr key={campaign.id}>
-              <td><button className="button text" onClick={() => navigate("Campaign reports", campaign.id)}>View report</button></td><td>{reward(campaign.availableReward, campaign.rewardUnit, market)}</td>
-              <td>{dateLabel(campaign.closesAt)}</td>
-              <td><button className="button neutral" disabled={transactionBusy || market.tip.time < campaign.closesAt}
-                onClick={() => void transact("refund", { id: campaign.id })}>Refund</button></td>
-            </tr>)}</tbody></table></div> : <div className="empty"><Landmark size={23} /><div><h3>{account ? "No funded campaigns from this wallet" : "Connect to see your campaigns"}</h3><p>Campaigns created by the connected wallet appear here.</p></div></div>}
         </>}
 
         {page === "Positions" && market && (owned.length ? <div className="table-wrap"><table>
@@ -554,8 +537,10 @@ function CommitPanel({ campaign, market, units, setUnits, balance, acquire, busy
   const maturityTopUp = fee > 0n && adaFee < floor ? floor - adaFee : 0n;
   const insufficient = balance !== undefined && quantity > BigInt(balance);
   const valid = !insufficient && quantity >= BigInt(campaign.minimum) && quantity <= BigInt(campaign.availableUnits) && gross > 0n;
-  return <form className="surface terms-form" onSubmit={(event) => { event.preventDefault(); if (valid) submit(); }}>
-    <div className="section-title"><div><h2>Commit to {market.pool.pair}</h2><p>Enrollment closes {dateLabel(campaign.closesAt)}.</p></div>
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  return <form id="commitment-terms" className="surface terms-form workspace-card" onSubmit={(event) => { event.preventDefault(); if (valid) submit(); }}>
+    <div className="section-title"><div><h2 ref={heading} tabIndex={-1}>Commit to {market.pool.pair}</h2><p>Enrollment closes {dateLabel(campaign.closesAt)}.</p></div>
       <button type="button" className="icon-button" aria-label="Close commitment terms" onClick={close}><X size={16} /></button></div>
     <label>LP units<input inputMode="numeric" type="text" value={units} onChange={(event) => setUnits(event.target.value)} required /></label>
     {insufficient && <p>Your wallet has {format.format(BigInt(balance!))} eligible LP units. <button type="button" className="button text" onClick={acquire}>Get LP tokens</button></p>}
