@@ -5,6 +5,7 @@ import {
   ArrowRight, ArrowUpRight, Boxes, CircleCheck, Clock3, Layers3, LockKeyhole, ShieldCheck, Wallet,
 } from "lucide-react";
 import LiveMarket from "./live-market";
+import { SiteBrand, SiteHeader } from "./site-header";
 import "./landing.css";
 
 const docs = "https://github.com/greyw0rks/depot#readme";
@@ -32,13 +33,9 @@ export default async function Home({ searchParams }: {
 
   return <div className="landing">
     <a href="#main" className="landing-skip">Skip to content</a>
-    <header className="landing-header landing-width">
-      <Link className="landing-brand" href="/" aria-label="DEPOT home"><span className="landing-mark" aria-hidden><i /><i /><i /></span> DEPOT</Link>
-      <nav className="landing-nav" aria-label="Main navigation">
-        <a href="#market">Market</a><a href="#how">How it works</a><a href="#security">Security</a><a href="#faq">FAQ</a>
-      </nav>
-      <Link className="landing-button landing-header-action" href="/app">Open app <ArrowUpRight size={17} aria-hidden /></Link>
-    </header>
+    <SiteHeader className="landing-width" label="Main navigation"
+      navigation={<><a href="#market">Market</a><a href="#how">How it works</a><a href="#security">Security</a><a href="#faq">FAQ</a></>}
+      actions={<Link className="landing-button landing-header-action" href="/app">Open app <ArrowUpRight size={17} aria-hidden /></Link>} />
 
     <main id="main" className="landing-width">
       <section className="landing-hero" aria-labelledby="hero-title">
@@ -125,7 +122,7 @@ export default async function Home({ searchParams }: {
     </main>
 
     <footer className="landing-footer landing-width">
-      <Link className="landing-brand" href="/"><span className="landing-mark" aria-hidden><i /><i /><i /></span> DEPOT</Link>
+      <SiteBrand />
       <p>Buy liquidity. Commit capital. Build deeper markets.</p>
       <div><Link href={report}>Campaign report</Link><a href={docs} target="_blank" rel="noreferrer">Documentation <ArrowUpRight size={14} aria-hidden /></a></div>
     </footer>

@@ -2,13 +2,14 @@
 
 import { bech32 } from "@scure/base";
 import {
-  ArrowRight, ArrowUpRight, Boxes, CircleCheck, Clock3, History, Landmark, Layers3,
+  ArrowRight, ArrowUpRight, CircleCheck, Clock3, Layers3,
   Plus, RotateCw, Wallet, X, ClipboardList,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { abbreviated, dateLabel, format, reward, timeLabel } from "./display";
 import { IssuerDashboard } from "./issuer";
 import { Marketplace } from "./marketplace";
+import { SiteHeader } from "../site-header";
 import "./workspace.css";
 import { explorer, type CampaignView, type MarketView, type PositionView, type Ref, type CampaignReport, type LpOrderStatus, type ReportingView, type TransactionReview } from "../../lib/view";
 
@@ -24,13 +25,7 @@ type Account = { name: string; api: WalletApi; address: string; addresses: Set<s
 type Page = "Market" | "Positions" | "Issuer desk" | "Campaign reports" | "Activity";
 type Action = "fund" | "commit" | "claim" | "redeem" | "refund" | "acquire";
 
-const nav = [
-  { name: "Market", icon: Boxes },
-  { name: "Positions", icon: Layers3 },
-  { name: "Issuer desk", icon: Landmark },
-  { name: "Campaign reports", icon: ClipboardList },
-  { name: "Activity", icon: History },
-] as const;
+const nav: Page[] = ["Market", "Positions", "Issuer desk", "Campaign reports", "Activity"];
 const subtitles: Record<Page, string> = {
   Market: "Explore funded campaigns and compare rewards, available capacity, and lock periods.",
   Positions: "Track your locked LP units, vested rewards, and maturity dates.",
@@ -354,29 +349,19 @@ export default function DepotApp() {
   const editorial = page === "Market" || page === "Issuer desk";
 
   return <div className="shell editorial-workspace">
-    <aside className="sidebar">
-      <a href="/" className="brand" aria-label="DEPOT home"><span className="mark" aria-hidden><i /><i /><i /></span>DEPOT</a>
-      <nav aria-label="DEPOT workspace">
-        {nav.map(({ name, icon: Icon }) => <button key={name} className={page === name ? "nav active" : "nav"} disabled={Boolean(pending)}
-          aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}>
-          <Icon size={17} /><span>{name}</span>
-        </button>)}
-      </nav>
-      <div className="side-foot">
-        <a href="https://github.com/greyw0rks/depot#readme" target="_blank" rel="noreferrer">Project guide <ArrowUpRight size={13} /></a>
-      </div>
-    </aside>
-
-    <main>
-      <header className="topbar">
-        <div className="top-label environment"><i /> Cardano Preprod</div>
-        <div className="top-actions">
+    <a href="#workspace-content" className="workspace-skip">Skip to content</a>
+    <div className="workspace-header-bar">
+      <SiteHeader className="workspace-header" label="DEPOT workspace"
+        navigation={nav.map((name) => <button key={name} type="button" disabled={Boolean(pending)}
+          aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}>{name}</button>)}
+        actions={<div className="top-actions">
+          <div className="workspace-network"><i aria-hidden /> Cardano Preprod</div>
           <button className="icon-button" onClick={() => {
             void refresh(true);
             if (needReports) void refreshReports();
           }} aria-label="Refresh Preprod data" title="Refresh Preprod data" disabled={loading}><RotateCw size={17} /></button>
           <div className="wallet-area">
-            <button className="button neutral" disabled={Boolean(pending)} aria-expanded={walletMenu} onClick={() => {
+            <button className="button primary" disabled={Boolean(pending)} aria-expanded={walletMenu} onClick={() => {
               setWallets(installedWallets());
               setWalletMenu(!walletMenu);
             }}><Wallet size={17} />{account ? abbreviated(account.address, 11) : "Connect wallet"}</button>
@@ -391,8 +376,10 @@ export default function DepotApp() {
                   </button>) : <p>Install a CIP-30 wallet such as Lace or Eternl and select Preprod in the extension.</p>}
             </section>}
           </div>
-        </div>
-      </header>
+        </div>} />
+    </div>
+
+    <main id="workspace-content" tabIndex={-1}>
       <div className="content">
         <div className={page === "Market" ? "page-title workspace-title workspace-market-title" : editorial ? "page-title workspace-title" : "page-title"}>
           <div>
@@ -520,6 +507,7 @@ export default function DepotApp() {
 
       </div>
       <footer className="footer">{market ? <span>Preprod slot <span className="mono">{format.format(market.tip.slot)}</span></span> : <span>Cardano Preprod</span>}
+        <a href="https://github.com/greyw0rks/depot#readme" target="_blank" rel="noreferrer">Project guide <ArrowUpRight size={13} aria-hidden /></a>
         <span>Greylabs · Cardano DevX Hackathon</span></footer>
     </main>
   </div>;
