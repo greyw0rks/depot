@@ -32,18 +32,18 @@ p { color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
 .shell { min-height: 100dvh; display: grid; grid-template-columns: 211px minmax(0, 1fr); }
-.sidebar { display: flex; flex-direction: column; gap: 42px; padding: 27px 16px 20px; background: var(--pine); color: var(--pine-text); }
-.brand { display: flex; align-items: center; gap: 11px; width: fit-content; margin: 0 8px; color: var(--pine-bright); text-decoration: none; font-size: 26px; font-weight: 800; letter-spacing: -.035em; }
+.sidebar { display: flex; flex-direction: column; gap: 42px; padding: 27px 16px 20px; background: #f8faf4; color: var(--muted); border-right: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 11px; width: fit-content; margin: 0 8px; color: var(--ink); text-decoration: none; font-size: 26px; font-weight: 800; letter-spacing: -.035em; }
 .mark { display: grid; gap: 3px; align-items: start; width: 26px; padding: 1px 0; }
-.mark i { display: block; height: 4px; background: #cfeab8; border-radius: 1px; }
+.mark i { display: block; height: 4px; background: #477356; border-radius: 1px; }
 .mark i:nth-child(2) { width: 78%; }
 .mark i:nth-child(3) { width: 56%; }
 nav { display: grid; gap: 5px; }
-.nav { display: flex; gap: 11px; align-items: center; width: 100%; text-align: left; white-space: nowrap; border: 0; border-radius: 6px; padding: 12px; background: none; color: var(--pine-text); font-weight: 560; }
-.nav:hover { background: #234332; color: var(--pine-bright); }
-.nav.active { background: #315340; color: var(--pine-bright); }
-.nav:focus-visible, .brand:focus-visible, .side-foot a:focus-visible { outline-color: #a5d39b; }
-.side-foot { display: grid; gap: 14px; margin-top: auto; padding: 14px 6px 0; border-top: 1px solid #3c5548; font-size: 13px; }
+.nav { display: flex; gap: 11px; align-items: center; width: 100%; text-align: left; white-space: nowrap; border: 0; border-radius: 6px; padding: 12px; background: none; color: var(--muted); font-weight: 560; }
+.nav:hover { background: #edf3e8; color: var(--pine); }
+.nav.active { background: #dfedd9; color: var(--pine); }
+
+.side-foot { display: grid; gap: 14px; margin-top: auto; padding: 14px 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .side-foot a { display: flex; gap: 5px; align-items: center; width: max-content; text-decoration: none; }
 .side-foot a:hover { text-decoration: underline; }
 .environment { display: flex; align-items: center; gap: 8px; font-weight: 600; }

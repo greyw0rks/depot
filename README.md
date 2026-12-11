@@ -16,7 +16,7 @@ You’ll need Node.js 22+, Aiken v1.1.24, and Just. Run the frontend from the re
 just frontend
 ```
 
-Open the local URL printed by Next.js. To use a **Demeter Blockfrost** port on Preprod, copy `.env.example` to `.env.local` and set `DEMETER_BLOCKFROST_API_KEY` to the port key. DEPOT uses the Demeter Preprod endpoint for live balances, pool verification, and transactions. Campaign history and Minswap order status use Koios history queries.
+Open the local URL printed by Next.js for the public landing page. Choose **Open app** to use the marketplace and issuer desk. The app lives at `/app`. To use a **Demeter Blockfrost** port on Preprod, copy `.env.example` to `.env.local` and set `DEMETER_BLOCKFROST_API_KEY` to the port key. DEPOT uses the Demeter Preprod endpoint for live balances, pool verification, and transactions. Campaign history and Minswap order status use Koios history queries.
 
 For a standard Blockfrost Preprod project, leave the Demeter variable blank and set `BLOCKFROST_PROJECT_ID`. With both keys blank, DEPOT uses Koios Preprod. Both keys stay on the server. [Demeter Blockfrost documentation](https://demeter.run/docs/blockfrost)
 
