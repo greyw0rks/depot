@@ -1,5 +1,5 @@
 import { DEPOSIT, FEE_BPS, RECEIPT_ADA_FLOOR, Depot, MIN_POOL, PREPROD_CONFIG, TEST_USDC_UNIT, verifyPreprodPool } from "depot-off-chain";
-import { nodePreprodProvider } from "depot-off-chain/node";
+import { nodePreprodProvider, redactProviderCredentials } from "depot-off-chain/node";
 import type { MarketView } from "./view";
 
 export function chain() {
@@ -8,9 +8,8 @@ export function chain() {
 }
 
 export function apiError(error: unknown, status = 400) {
-  const key = process.env.BLOCKFROST_PROJECT_ID;
   const message = error instanceof Error ? error.message : "The Preprod provider could not complete this request.";
-  return Response.json({ error: (key ? message.replaceAll(key, "[redacted]") : message).slice(0, 450) }, { status });
+  return Response.json({ error: redactProviderCredentials(message).slice(0, 450) }, { status });
 }
 
 export async function readMarket(): Promise<MarketView> {

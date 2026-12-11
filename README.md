@@ -16,7 +16,9 @@ You’ll need Node.js 22+, Aiken v1.1.24, and Just. Run the frontend from the re
 just frontend
 ```
 
-Open the local URL printed by Next.js. The app uses Koios Preprod by default. To use your own Blockfrost project, copy `.env.example` to `.env.local`, set `BLOCKFROST_PROJECT_ID` to a **Preprod** key, and run the same command. The key stays on the server.
+Open the local URL printed by Next.js. To use a **Demeter Blockfrost** port on Preprod, copy `.env.example` to `.env.local` and set `DEMETER_BLOCKFROST_API_KEY` to the port key. DEPOT uses the Demeter Preprod endpoint for live balances, pool verification, and transactions. Campaign history and Minswap order status use Koios history queries.
+
+For a standard Blockfrost Preprod project, leave the Demeter variable blank and set `BLOCKFROST_PROJECT_ID`. With both keys blank, DEPOT uses Koios Preprod. Both keys stay on the server. [Demeter Blockfrost documentation](https://demeter.run/docs/blockfrost)
 
 Connect a CIP-30 wallet set to Preprod. Keep some test ADA in a separate UTxO for collateral. Providers can add test ADA to the verified ADA / MIN V2 pool from **Market → Add liquidity**. DEPOT shows the order fees and minimum LP amount before signing, then follows the order until Minswap delivers the LP tokens. [Cardano test ADA faucet](https://docs.cardano.org/cardano-testnets/tools/faucet/)
 
