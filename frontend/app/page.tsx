@@ -18,11 +18,11 @@ const stages = [
   { icon: CircleCheck, title: "Settle rewards", detail: "Claim vested rewards as they accrue and recover your LP units at maturity. Every settlement has a public receipt.", link: report, action: "See a settled campaign" },
 ];
 const questions = [
-  { q: "What am I committing?", a: "Eligible LP units from the verified ADA / MIN pool on Minswap V2. The commitment fixes the quantity and duration. The market value of the underlying position can change." },
+  { q: "What am I committing?", a: "Eligible LP units from the campaign’s verified Minswap V2 pool. The commitment fixes the quantity and duration. The market value of the underlying position can change." },
   { q: "Who can withdraw the LP tokens?", a: "The recorded position owner can redeem them at maturity. DEPOT has no unilateral withdrawal authority." },
   { q: "When are rewards available?", a: "Rewards vest over the commitment term. You can claim vested rewards during the term and collect the remainder when you redeem." },
   { q: "What does DEPOT charge?", a: "The protocol collects 3% of distributed rewards. Claims and redemptions can also require Cardano network fees and ADA top-ups. The app shows those costs before you sign." },
-  { q: "Which network and markets are supported?", a: "DEPOT currently operates on Cardano Preprod with the verified Minswap V2 ADA / MIN pool. Use test ADA and a CIP-30 wallet configured for Preprod." },
+  { q: "Which network and markets are supported?", a: "DEPOT operates on Cardano Preprod with verified ADA / MIN, ADA / HOSKY, and ADA / INDY Minswap V2 pools. Use test ADA and a CIP-30 wallet configured for Preprod." },
 ];
 
 export default async function Home({ searchParams }: {
@@ -61,7 +61,7 @@ export default async function Home({ searchParams }: {
           <div className="landing-art-shade" aria-hidden />
           <div className="landing-art-top"><span className="landing-testnet"><i /> Cardano Preprod</span></div>
           <div className="landing-art-bottom">
-            <div className="landing-glass"><span className="landing-glass-icon"><Boxes size={18} aria-hidden /></span><div><small>Supported market</small><strong>ADA / MIN</strong><span>Minswap V2</span></div></div>
+            <div className="landing-glass"><span className="landing-glass-icon"><Boxes size={18} aria-hidden /></span><div><small>Supported markets</small><strong>3 verified pools</strong><span>Minswap V2</span></div></div>
             <Link className="landing-art-link" href={report}>View a settlement <ArrowUpRight size={17} aria-hidden /></Link>
           </div>
         </div>

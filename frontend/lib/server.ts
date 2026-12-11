@@ -1,10 +1,11 @@
-import { DEPOSIT, FEE_BPS, RECEIPT_ADA_FLOOR, Depot, MIN_POOL, PREPROD_CONFIG, TEST_USDC_UNIT, verifyPreprodPool } from "depot-off-chain";
+import { DEPOSIT, FEE_BPS, RECEIPT_ADA_FLOOR, Depot, PREPROD_POOLS, preprodPool, PREPROD_CONFIG, TEST_USDC_UNIT, verifyPreprodPool } from "depot-off-chain";
 import { nodePreprodProvider, redactProviderCredentials } from "depot-off-chain/node";
 import type { MarketView } from "./view";
 
-export function chain() {
+export function chain(marketId?: string | null) {
+  const pool = preprodPool(marketId);
   const provider = nodePreprodProvider();
-  return { provider, depot: new Depot(PREPROD_CONFIG, provider) };
+  return { provider, pool, depot: new Depot({ ...PREPROD_CONFIG, lpUnit: pool.lpUnit }, provider) };
 }
 
 export function apiError(error: unknown, status = 400) {
@@ -12,15 +13,16 @@ export function apiError(error: unknown, status = 400) {
   return Response.json({ error: redactProviderCredentials(message).slice(0, 450) }, { status });
 }
 
-export async function readMarket(): Promise<MarketView> {
-  const { provider, depot } = chain();
+export async function readMarket(marketId?: string | null): Promise<MarketView> {
+  const { provider, depot, pool } = chain(marketId);
   const [market, tip, poolRef, outputs] = await Promise.all([
-    depot.list(), depot.tip(), verifyPreprodPool(provider),
+    depot.list(), depot.tip(), verifyPreprodPool(provider, pool),
     provider.fetchAddressUTxOs(depot.deployment.address),
   ]);
   return {
     tip,
-    pool: { pair: MIN_POOL.pair, dex: MIN_POOL.dex, lpUnit: MIN_POOL.lpUnit, ref: poolRef },
+    pool: { id: pool.id, pair: pool.pair, dex: pool.dex, lpUnit: pool.lpUnit, ref: poolRef },
+    markets: PREPROD_POOLS.map(({ id, pair }) => ({ id, pair })),
     addresses: {
       script: depot.deployment.address, policy: depot.deployment.policyId, feeReceiver: PREPROD_CONFIG.feeReceiver,
       reference: outputs.find((u) => u.output.scriptHash === depot.deployment.policyId)?.input,
@@ -35,4 +37,12 @@ export async function readMarket(): Promise<MarketView> {
       ...position, units: String(units), gross: String(gross), claimed: String(claimed), ref: utxo.input,
     })),
   };
+}
+
+
+export async function readMarkets() {
+  const results = await Promise.allSettled(PREPROD_POOLS.map(({ id }) => readMarket(id)));
+  const markets = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+  if (!markets.length) throw new Error("Preprod market data is unavailable.");
+  return markets;
 }

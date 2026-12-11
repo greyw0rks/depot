@@ -4,7 +4,7 @@
 
 When a token team needs liquidity, it can put its treasury into a pool or pay other people to supply it. DEPOT gives the second option a contract. An issuer funds a budget for a specific pool and publishes how many LP units it wants to keep there and for how long. Providers lock those units, earn the posted reward over time, and recover their LP tokens at maturity.
 
-DEPOT’s first market is the **ADA / MIN pool on Minswap V2**, on Cardano Preprod. The pool handles trading. DEPOT handles the commitment and settlement.
+DEPOT supports **ADA / MIN, ADA / HOSKY, and ADA / INDY on Minswap V2**, on Cardano Preprod. Use the market selector in the app to view campaigns, LP positions, or issuer reports for a pool. Minswap handles trading. DEPOT handles the commitment and settlement.
 
 Built by **Greylabs** for the Cardano DevX Hackathon. Team member **Greyw0rks**.
 

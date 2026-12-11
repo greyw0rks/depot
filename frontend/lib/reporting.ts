@@ -20,7 +20,7 @@ function authenticatedState(output: IndexedOutput, address: string, policy: stri
   }
 }
 
-export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: string, asOf: number): ReportingView {
+export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: string, asOf: number, pair = MIN_POOL.pair): ReportingView {
   const campaigns = new Map<string, TrackedCampaign>();
   const states = new Map<string, State>();
   const activity: ChainActivity[] = [];
@@ -98,20 +98,21 @@ export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: st
       status: refunded && !activePositions ? "Closed" : asOf < state.closesAt ? "Enrolling" : "Settling",
     };
   });
-  return { asOf, pair: MIN_POOL.pair, rewards: { USDC: TEST_USDC_UNIT }, campaigns: summaries, activity: activity.reverse() };
+  return { asOf, pair, rewards: { USDC: TEST_USDC_UNIT }, campaigns: summaries, activity: activity.reverse() };
 }
 
-let cached: { expires: number; value: Promise<ReportingView> } | undefined;
-export function readReports() {
+const cache = new Map<string, { expires: number; value: Promise<ReportingView> }>();
+export function readReports(marketId?: string | null) {
+  const { depot, pool } = chain(marketId);
+  const cached = cache.get(pool.id);
   if (cached && cached.expires > Date.now()) return cached.value;
-  const { depot } = chain();
   const value = (async () => {
     const { address, policyId } = depot.deployment;
     const [tip, hashes] = await Promise.all([depot.tip(), addressTxHashes(address)]);
     const transactions = await indexedTransactions(hashes);
-    return summarizeCampaigns(transactions.filter(tx => tx.absolute_slot <= tip.slot), address, policyId, tip.time);
+    return summarizeCampaigns(transactions.filter(tx => tx.absolute_slot <= tip.slot), address, policyId, tip.time, pool.pair);
   })();
-  cached = { expires: Date.now() + 20_000, value };
-  void value.catch(() => { if (cached?.value === value) cached = undefined; });
+  cache.set(pool.id, { expires: Date.now() + 20_000, value });
+  void value.catch(() => { if (cache.get(pool.id)?.value === value) cache.delete(pool.id); });
   return value;
 }

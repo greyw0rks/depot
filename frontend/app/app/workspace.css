@@ -34,6 +34,8 @@
   .top-actions { gap: 2px; }
   .workspace-header .wallet-area > .button { gap: 5px; padding-inline: 9px; font-size: 13px; }
 }
+.workspace-market-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.workspace-market-picker select { width: auto; min-width: min(180px, 100%); }
 .editorial-workspace .content { padding-top: clamp(20px, 3vw, 42px); }
 .editorial-workspace .button, .editorial-workspace .icon-button { min-height: 44px; border-radius: 99px; text-decoration: none; }
 .editorial-workspace .icon-button { width: 44px; }

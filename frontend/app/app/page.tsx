@@ -11,7 +11,7 @@ import { IssuerDashboard } from "./issuer";
 import { Marketplace } from "./marketplace";
 import { SiteHeader } from "../site-header";
 import "./workspace.css";
-import { explorer, type CampaignView, type MarketView, type PositionView, type Ref, type CampaignReport, type LpOrderStatus, type ReportingView, type TransactionReview } from "../../lib/view";
+import { defaultMarket, explorer, type MarketChoice, type CampaignView, type MarketView, type PositionView, type Ref, type CampaignReport, type LpOrderStatus, type ReportingView, type TransactionReview } from "../../lib/view";
 
 type WalletApi = {
   getNetworkId(): Promise<number>;
@@ -51,7 +51,8 @@ async function walletInput(account: Account) {
   return { changeAddress, networkId, utxos };
 }
 
-const orderStorageKey = (address: string) => "depot-preprod-order:" + address;
+const orderStorageKey = (address: string, marketId: string) =>
+  marketId === defaultMarket ? "depot-preprod-order:" + address : "depot-preprod-order:" + marketId + ":" + address;
 const orderText: Record<LpOrderStatus["status"], string> = {
   submitted: "Order submitted. Waiting for Preprod confirmation.",
   pending: "Order confirmed. Waiting for Minswap to settle.",
@@ -95,6 +96,9 @@ function OpenOutput({ refData }: { refData: Ref }) {
 
 export default function DepotApp() {
   const [page, setPage] = useState<Page>("Market");
+  const [marketId, setMarketId] = useState(defaultMarket);
+  const currentMarket = useRef(defaultMarket);
+  const [markets, setMarkets] = useState<MarketChoice[]>([]);
   const [market, setMarket] = useState<MarketView>();
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -105,7 +109,7 @@ export default function DepotApp() {
   const [units, setUnits] = useState<string>();
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean; hash?: string }>();
-  const [prepared, setPrepared] = useState<{ action: Action; address: string; review: TransactionReview }>();
+  const [prepared, setPrepared] = useState<{ action: Action; address: string; marketId: string; review: TransactionReview }>();
   const [showAcquisition, setShowAcquisition] = useState(false);
   const [acquireAmount, setAcquireAmount] = useState("20");
   const [lpBalance, setLpBalance] = useState<string>();
@@ -115,18 +119,22 @@ export default function DepotApp() {
   const [reporting, setReporting] = useState<ReportingView>();
   const [reportError, setReportError] = useState("");
   const [reportId, setReportId] = useState("");
-  const [sent, setSent] = useState<{ tx: string; label: string }[]>([]);
+  const [sent, setSent] = useState<{ tx: string; label: string; marketId: string }[]>([]);
   const refresh = useCallback(async (manual = false) => {
+    if (currentMarket.current !== marketId) return;
     if (manual) setLoading(true);
     try {
-      setMarket(await request<MarketView>("/api/market"));
+      const data = await request<MarketView>("/api/market?market=" + encodeURIComponent(marketId));
+      if (currentMarket.current !== marketId) return;
+      setMarket(data);
+      setMarkets(data.markets);
       setLoadError("");
     } catch (error) {
-      setLoadError(messageOf(error));
+      if (currentMarket.current === marketId) setLoadError(messageOf(error));
     } finally {
-      setLoading(false);
+      if (currentMarket.current === marketId) setLoading(false);
     }
-  }, []);
+  }, [marketId]);
 
   useEffect(() => {
     void refresh();
@@ -136,16 +144,38 @@ export default function DepotApp() {
 
   const refreshReports = useCallback(async () => {
     try {
-      setReporting(await request<ReportingView>("/api/reports"));
+      const data = await request<ReportingView>("/api/reports?market=" + encodeURIComponent(marketId));
+      if (currentMarket.current !== marketId) return;
+      setReporting(data);
       setReportError("");
     } catch (error) {
-      setReportError(messageOf(error));
+      if (currentMarket.current === marketId) setReportError(messageOf(error));
     }
+  }, [marketId]);
+
+  const selectMarket = useCallback((id: string) => {
+    if (currentMarket.current === id) return;
+    currentMarket.current = id;
+    setMarketId(id);
+    setMarket(undefined);
+    setReporting(undefined);
+    setSelected(undefined);
+    setUnits(undefined);
+    setPrepared(undefined);
+    setNotice(undefined);
+    setLpBalance(undefined);
+    setOrderRef(undefined);
+    setOrder(undefined);
+    setOrderError("");
+    setLoadError("");
+    setReportError("");
+    setLoading(true);
   }, []);
 
   useEffect(() => {
     const restore = () => {
       const params = new URLSearchParams(window.location.search);
+      selectMarket(params.get("market") || defaultMarket);
       const id = params.get("campaign");
       const opportunity = params.get("opportunity");
       setSelected(opportunity && /^[a-f0-9]{64}$/.test(opportunity) ? opportunity : undefined);
@@ -156,13 +186,13 @@ export default function DepotApp() {
       } else {
         setReportId("");
         const view = params.get("view");
-        setPage(view === "issuer" ? "Issuer desk" : view === "positions" ? "Positions" : "Market");
+        setPage(view === "issuer" ? "Issuer desk" : view === "positions" ? "Positions" : view === "reports" ? "Campaign reports" : view === "activity" ? "Activity" : "Market");
       }
     };
     restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, []);
+  }, [selectMarket]);
 
   const needReports = page === "Campaign reports" || page === "Activity" || (page === "Issuer desk" && Boolean(account));
   useEffect(() => {
@@ -173,11 +203,11 @@ export default function DepotApp() {
   }, [needReports, refreshReports]);
 
   useEffect(() => {
-    if (!account || page !== "Market") return;
+    if (!account || page !== "Market" || !market) return;
     let ignore = false;
     async function readBalance(wallet: Account) {
       try {
-        const result = await request<{ units: string }>("/api/transactions", { action: "balance", wallet: await walletInput(wallet) });
+        const result = await request<{ units: string }>("/api/transactions", { action: "balance", market: marketId, wallet: await walletInput(wallet) });
         if (!ignore) setLpBalance(result.units);
       } catch {
         if (!ignore) setLpBalance(undefined);
@@ -185,7 +215,18 @@ export default function DepotApp() {
     }
     void readBalance(account);
     return () => { ignore = true; };
-  }, [account, page, market?.tip.slot, order?.status]);
+  }, [account, page, market, marketId, order?.status]);
+
+  const accountAddress = account?.address;
+  useEffect(() => {
+    if (!accountAddress) return;
+    try {
+      const ref: Ref | null = JSON.parse(window.localStorage.getItem(orderStorageKey(accountAddress, marketId)) ?? "null");
+      if (ref && /^[a-f0-9]{64}$/.test(ref.txHash) && Number.isInteger(ref.outputIndex)) setOrderRef(ref);
+    } catch {
+      // The order can still be verified from its transaction link.
+    }
+  }, [accountAddress, marketId]);
 
   const terminalOrder = order?.status === "filled" || order?.status === "returned";
   useEffect(() => {
@@ -193,7 +234,7 @@ export default function DepotApp() {
     let ignore = false;
     async function check(ref: Ref) {
       try {
-        const result = await request<LpOrderStatus>(`/api/lp-order?tx=${ref.txHash}&output=${ref.outputIndex}`);
+        const result = await request<LpOrderStatus>(`/api/lp-order?tx=${ref.txHash}&output=${ref.outputIndex}&market=${encodeURIComponent(marketId)}`);
         if (!ignore) { setOrder(result); setOrderError(""); }
       } catch (error) {
         if (!ignore) setOrderError(messageOf(error));
@@ -202,9 +243,10 @@ export default function DepotApp() {
     void check(orderRef);
     const timer = window.setInterval(() => { void check(orderRef); }, 20_000);
     return () => { ignore = true; window.clearInterval(timer); };
-  }, [orderRef, terminalOrder]);
+  }, [orderRef, terminalOrder, marketId]);
 
-  function navigate(next: Page, id = "") {
+  function navigate(next: Page, id = "", nextMarket = marketId) {
+    selectMarket(nextMarket);
     setPage(next);
     setSelected(undefined);
     setPrepared(undefined);
@@ -213,11 +255,12 @@ export default function DepotApp() {
     url.searchParams.delete("opportunity");
     if (id) url.searchParams.set("campaign", id);
     else url.searchParams.delete("campaign");
-    if (next === "Issuer desk" || next === "Positions") {
-      url.searchParams.set("view", next === "Issuer desk" ? "issuer" : "positions");
-    } else {
-      url.searchParams.delete("view");
-    }
+    if (nextMarket === defaultMarket) url.searchParams.delete("market");
+    else url.searchParams.set("market", nextMarket);
+    const view = next === "Issuer desk" ? "issuer" : next === "Positions" ? "positions" :
+      next === "Campaign reports" && !id ? "reports" : next === "Activity" ? "activity" : "";
+    if (view) url.searchParams.set("view", view);
+    else url.searchParams.delete("view");
     setReportId(id);
     if (url.href !== window.location.href) window.history.pushState(null, "", url);
   }
@@ -240,12 +283,6 @@ export default function DepotApp() {
       const address = asAddress(await api.getChangeAddress());
       const used = (await api.getUsedAddresses()).map(asAddress);
       setAccount({ name, api, address, addresses: new Set([address, ...used]) });
-      try {
-        const ref: Ref | null = JSON.parse(window.localStorage.getItem(orderStorageKey(address)) ?? "null");
-        if (ref && /^[a-f0-9]{64}$/.test(ref.txHash) && Number.isInteger(ref.outputIndex)) setOrderRef(ref);
-      } catch {
-        // The order can still be verified from its transaction link.
-      }
       setWalletMenu(false);
     } catch (error) {
       setNotice({ text: messageOf(error), error: true });
@@ -264,10 +301,10 @@ export default function DepotApp() {
       setPrepared(undefined);
       setPending("Preparing transaction and fees…");
       const review = await request<TransactionReview>("/api/transactions", {
-        action, ...args, wallet: await walletInput(account),
+        action, ...args, market: marketId, wallet: await walletInput(account),
       });
       if (review.expiresAt && Date.now() >= review.expiresAt) throw new Error("The chain tip moved. Review the transaction again.");
-      setPrepared({ action, address: account.address, review });
+      if (currentMarket.current === marketId) setPrepared({ action, address: account.address, marketId, review });
     } catch (error) {
       setNotice({ text: messageOf(error), error: true });
     } finally {
@@ -276,7 +313,7 @@ export default function DepotApp() {
   }
 
   async function confirmPrepared() {
-    if (!prepared || !account || prepared.address !== account.address) return;
+    if (!prepared || !account || prepared.address !== account.address || prepared.marketId !== marketId) return;
     const { action, review } = prepared;
     if (review.expiresAt && Date.now() >= review.expiresAt) {
       setPrepared(undefined);
@@ -292,13 +329,15 @@ export default function DepotApp() {
       const witnesses = await account.api.signTx(review.tx, false);
       setPending("Submitting to Preprod…");
       const { txHash } = await request<{ txHash: string }>("/api/transactions", { action: "submit", tx: review.tx, witnesses });
-      setSent((items) => [{ tx: txHash, label: actions[action] }, ...items]);
+      setSent((items) => [{ tx: txHash, label: actions[action], marketId }, ...items]);
       if (review.acquisition) {
         const ref = { txHash, outputIndex: review.acquisition.outputIndex };
-        setOrderRef(ref);
-        setOrder({ status: "submitted" });
-        setOrderError("");
-        try { window.localStorage.setItem(orderStorageKey(account.address), JSON.stringify(ref)); } catch { /* Session still tracks it. */ }
+        if (currentMarket.current === marketId) {
+          setOrderRef(ref);
+          setOrder({ status: "submitted" });
+          setOrderError("");
+        }
+        try { window.localStorage.setItem(orderStorageKey(account.address, marketId), JSON.stringify(ref)); } catch { /* Session still tracks it. */ }
       }
       setNotice({ text: "Submitted. The update will appear after Preprod indexes the transaction.", hash: txHash });
       setPrepared(undefined);
@@ -319,7 +358,7 @@ export default function DepotApp() {
   const active = open.find((campaign) => campaign.id === selected);
   const indexed = reporting?.activity ?? [];
   const history = [
-    ...sent.filter(item => !indexed.some(row => row.tx === item.tx)).map(item => ({
+    ...sent.filter(item => item.marketId === marketId && !indexed.some(row => row.tx === item.tx)).map(item => ({
       ...item, confirmed: item.tx === orderRef?.txHash && Boolean(order && order.status !== "submitted"), campaignId: undefined,
     })),
     ...indexed.map(item => ({ tx: item.tx, label: actions[item.action], confirmed: true, campaignId: item.campaignId })),
@@ -389,6 +428,13 @@ export default function DepotApp() {
           {page === "Issuer desk" && market && <a className="button primary" href="#fund-campaign"><Plus size={17} aria-hidden />Create campaign</a>}
         </div>
 
+        {markets.length > 0 && <div className="workspace-market-picker">
+          <label htmlFor="preprod-market">Preprod market</label>
+          <select id="preprod-market" value={marketId} disabled={transactionBusy} onChange={(event) => navigate(page, "", event.target.value)}>
+            {markets.map(({ id, pair }) => <option key={id} value={id}>{pair}</option>)}
+          </select>
+        </div>}
+
         {pending && <div className="callout" role="status"><Clock3 size={17} />{pending}</div>}
         {notice && <div className={notice.error ? "callout error" : "callout"} role={notice.error ? "alert" : "status"}>
           {!notice.error && <CircleCheck size={17} />}<span>{notice.text}</span>{notice.hash && <TxLink tx={notice.hash} />}
@@ -396,6 +442,7 @@ export default function DepotApp() {
         </div>}
         {loadError && <div className="callout error" role="alert"><span>Preprod could not be refreshed. {loadError}</span>
           <button className="button neutral" onClick={() => void refresh(true)}>Retry</button>
+          {marketId !== defaultMarket && <button className="button neutral" onClick={() => navigate(page, "", defaultMarket)}>Open ADA / MIN</button>}
         </div>}
         {prepared && market && <ReviewPanel action={prepared.action} review={prepared.review}
           market={market} busy={Boolean(pending)} cancel={() => setPrepared(undefined)} confirm={() => void confirmPrepared()} />}
@@ -403,7 +450,7 @@ export default function DepotApp() {
 
         {page === "Market" && market && <>
           <section className="pool-bar workspace-card" aria-label="Supported pool">
-            <div className="pool-symbol" aria-hidden><span>₳</span><span>MIN</span></div>
+            <div className="pool-symbol" aria-hidden><span>₳</span><span>{market.pool.pair.split(" / ")[1]}</span></div>
             <div><h2>{market.pool.pair}</h2><p>{market.pool.dex} <span className="separator">·</span> <span className="positive">Verified pool</span></p></div>
             <dl className="pool-stats">
               <div><dt>Open campaigns</dt><dd>{open.length}</dd></div>
@@ -415,7 +462,7 @@ export default function DepotApp() {
           <section className="surface acquire-panel workspace-card" aria-labelledby="acquire-heading">
             <div className="section-title">
               <div><h2 id="acquire-heading" tabIndex={-1}>Get Minswap LP tokens</h2>
-                <p>{lpBalance === undefined ? "Provide test ADA to the verified ADA / MIN pool." : format.format(BigInt(lpBalance)) + " eligible LP units in your wallet"}</p></div>
+                <p>{lpBalance === undefined ? "Provide test ADA to the verified " + market.pool.pair + " pool." : format.format(BigInt(lpBalance)) + " eligible LP units in your wallet"}</p></div>
               <button type="button" className="button neutral" aria-expanded={showAcquisition}
                 onClick={() => setShowAcquisition(!showAcquisition)}>{showAcquisition ? "Hide form" : "Add liquidity"}</button>
             </div>

@@ -24,9 +24,12 @@ export type PositionView = {
   maturesAt: number;
   ref: Ref;
 };
+export const defaultMarket = "ada-min";
+export type MarketChoice = { id: string; pair: string };
 export type MarketView = {
+  markets: MarketChoice[];
   tip: { slot: number; time: number };
-  pool: { pair: string; dex: string; lpUnit: string; ref: Ref };
+  pool: MarketChoice & { dex: string; lpUnit: string; ref: Ref };
   addresses: { script: string; policy: string; feeReceiver: string; reference?: Ref };
   rewards: { USDC: string };
   terms: { deposit: string; receiptFloor: string; feeBps: string };

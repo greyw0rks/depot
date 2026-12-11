@@ -1,5 +1,5 @@
 import { addWitnesses, resolveTxHash, toUtxo, type TxWallet } from "@meshsdk/core";
-import { buildMinswapDeposit, MINSWAP_BATCHER_FEE, MINSWAP_ORDER_DEPOSIT, MIN_POOL } from "depot-off-chain";
+import { buildMinswapDeposit, MINSWAP_BATCHER_FEE, MINSWAP_ORDER_DEPOSIT } from "depot-off-chain";
 import { apiError, chain } from "../../../lib/server";
 
 export const runtime = "nodejs";
@@ -7,6 +7,7 @@ export const runtime = "nodejs";
 type RequestBody = {
   action?: "fund" | "commit" | "claim" | "redeem" | "refund" | "submit" | "acquire" | "balance";
   id?: string;
+  market?: string;
   wallet?: { changeAddress?: string; networkId?: number; utxos?: string[] };
   rewardUnit?: string;
   budget?: string;
@@ -32,7 +33,7 @@ function quantity(value: unknown): bigint {
 export async function POST(request: Request) {
   try {
     const body = await request.json() as RequestBody;
-    const { provider, depot } = chain();
+    const { provider, depot, pool } = chain(body.market);
     if (body.action === "submit") {
       if (!hex(body.tx, 32768) || !hex(body.witnesses, 32768)) throw new Error("A signed Cardano transaction is required.");
       const signed = await addWitnesses(body.tx, body.witnesses);
@@ -72,13 +73,13 @@ export async function POST(request: Request) {
 
     if (body.action === "balance") {
       const balance = unspent.flatMap(utxo => utxo.output.amount)
-        .filter(asset => asset.unit === MIN_POOL.lpUnit)
+        .filter(asset => asset.unit === pool.lpUnit)
         .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n);
       return Response.json({ units: String(balance) });
     }
     if (body.action === "acquire") {
       const amount = quantity(body.amount);
-      const { tx, expected, minimum, outputIndex } = await buildMinswapDeposit(provider, payer, amount);
+      const { tx, expected, minimum, outputIndex } = await buildMinswapDeposit(provider, payer, amount, pool);
       return Response.json({
         tx: tx.tx, networkFee: String(tx.fee), expiresAt: tx.validity?.until,
         acquisition: {
