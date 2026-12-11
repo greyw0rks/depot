@@ -1,6 +1,9 @@
-import { addWitnesses, resolveTxHash, toUtxo, type TxWallet } from "@meshsdk/core";
-import { buildMinswapDeposit, MINSWAP_BATCHER_FEE, MINSWAP_ORDER_DEPOSIT } from "depot-off-chain";
+import { addWitnesses, resolveTxHash, toUtxo, type BuiltTx, type TxWallet } from "@meshsdk/core";
+import { buildMinswapDeposit, DEPOSIT, PREPROD_POOLS, MINSWAP_BATCHER_FEE, MINSWAP_ORDER_DEPOSIT } from "depot-off-chain";
 import { apiError, chain } from "../../../lib/server";
+import { reviewFundedCampaign, reviewNewPosition, reviewTransaction } from "../../../lib/transaction-review";
+import type { TransactionReview } from "../../../lib/view";
+import { asAddress } from "../../../lib/wallet-address";
 
 export const runtime = "nodejs";
 
@@ -64,7 +67,7 @@ export async function POST(request: Request) {
       return indexed ? [indexed] : [];
     });
     if (!unspent.length) throw new Error("These wallet outputs were not found on Preprod. Check the wallet network and refresh.");
-    const changeAddress = account.changeAddress;
+    const changeAddress = asAddress(account.changeAddress);
     const payer: TxWallet = {
       getChangeAddress: async () => changeAddress,
       getNetworkId: async () => 0,
@@ -72,21 +75,29 @@ export async function POST(request: Request) {
     };
 
     if (body.action === "balance") {
-      const balance = unspent.flatMap(utxo => utxo.output.amount)
-        .filter(asset => asset.unit === pool.lpUnit)
-        .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n);
-      return Response.json({ units: String(balance) });
+      const balances = new Map(PREPROD_POOLS.map(({ lpUnit }) => [lpUnit, 0n]));
+      for (const { output } of unspent) {
+        for (const asset of output.amount) {
+          const existing = balances.get(asset.unit);
+          if (existing !== undefined) balances.set(asset.unit, existing + BigInt(asset.quantity));
+        }
+      }
+      const byMarket = Object.fromEntries(PREPROD_POOLS.map(({ id, lpUnit }) => [id, String(balances.get(lpUnit) ?? 0n)]));
+      return Response.json({ units: byMarket[pool.id], byMarket });
     }
+
+    const preview = (tx: BuiltTx, details: Partial<TransactionReview> = {}, destination = depot.deployment.address) =>
+      Response.json({ ...reviewTransaction(tx, changeAddress, destination), ...details });
+
     if (body.action === "acquire") {
       const amount = quantity(body.amount);
-      const { tx, expected, minimum, outputIndex } = await buildMinswapDeposit(provider, payer, amount, pool);
-      return Response.json({
-        tx: tx.tx, networkFee: String(tx.fee), expiresAt: tx.validity?.until,
+      const { tx, expected, minimum, outputIndex, orderAddress } = await buildMinswapDeposit(provider, payer, amount, pool);
+      return preview(tx, {
         acquisition: {
           amount: String(amount), expected: String(expected), minimum: String(minimum),
           batcherFee: String(MINSWAP_BATCHER_FEE), deposit: String(MINSWAP_ORDER_DEPOSIT), outputIndex,
         },
-      });
+      }, orderAddress);
     }
 
     const { campaigns, positions } = await depot.list();
@@ -99,7 +110,7 @@ export async function POST(request: Request) {
           budget: quantity(body.budget), capacity: quantity(body.capacity), minimum: quantity(body.minimum),
           closesAt: Number(body.closesAt), duration: Number(body.duration),
         });
-        return Response.json({ tx: tx.tx, networkFee: String(tx.fee), expiresAt: tx.validity?.until });
+        return preview(tx, { funding: reviewFundedCampaign(tx) });
       }
       case "commit":
       case "refund":
@@ -107,16 +118,22 @@ export async function POST(request: Request) {
           const tx = body.action === "commit"
             ? await depot.commit(payer, campaign, quantity(body.units))
             : await depot.refund(payer, campaign);
-          return Response.json({ tx: tx.tx, networkFee: String(tx.fee), expiresAt: tx.validity?.until });
+          return body.action === "commit" ? preview(tx, { commitment: reviewNewPosition(tx) }) : preview(tx, {
+            refund: { rewardUnit: campaign.rewardUnit, rewards: String(campaign.availableReward), depositReturned: String(DEPOSIT) },
+          });
         }
         break;
       case "claim":
       case "redeem":
         if (position) {
           const { tx, rewardUnit, ...amounts } = await depot.prepareSettlement(payer, position, body.action === "redeem");
-          return Response.json({
-            tx: tx.tx, networkFee: String(tx.fee), expiresAt: tx.validity?.until,
-            settlement: { rewardUnit, ...Object.fromEntries(Object.entries(amounts).map(([key, amount]) => [key, String(amount)])) },
+          return preview(tx, {
+            settlement: {
+              rewardUnit, gross: String(amounts.gross), protocolFee: String(amounts.protocolFee),
+              providerTopUp: String(amounts.providerTopUp), feeTopUp: String(amounts.feeTopUp),
+              depositReturned: String(amounts.depositReturned),
+            },
+            position: { units: String(position.units), maturesAt: position.maturesAt },
           });
         }
         break;

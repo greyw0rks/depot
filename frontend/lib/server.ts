@@ -1,4 +1,4 @@
-import { DEPOSIT, FEE_BPS, RECEIPT_ADA_FLOOR, Depot, PREPROD_POOLS, preprodPool, PREPROD_CONFIG, TEST_USDC_UNIT, verifyPreprodPool } from "depot-off-chain";
+import { DEPOSIT, FEE_BPS, RECEIPT_ADA_FLOOR, Depot, PREPROD_POOLS, preprodPool, PREPROD_CONFIG, TEST_USDC_UNIT, readPreprodPool } from "depot-off-chain";
 import { nodePreprodProvider, redactProviderCredentials } from "depot-off-chain/node";
 import type { MarketView } from "./view";
 
@@ -15,13 +15,13 @@ export function apiError(error: unknown, status = 400) {
 
 export async function readMarket(marketId?: string | null): Promise<MarketView> {
   const { provider, depot, pool } = chain(marketId);
-  const [market, tip, poolRef, outputs] = await Promise.all([
-    depot.list(), depot.tip(), verifyPreprodPool(provider, pool),
+  const [market, tip, poolState, outputs] = await Promise.all([
+    depot.list(), depot.tip(), readPreprodPool(provider, pool),
     provider.fetchAddressUTxOs(depot.deployment.address),
   ]);
   return {
     tip,
-    pool: { id: pool.id, pair: pool.pair, dex: pool.dex, lpUnit: pool.lpUnit, ref: poolRef },
+    pool: { id: pool.id, pair: pool.pair, dex: pool.dex, lpUnit: pool.lpUnit, ...poolState },
     markets: PREPROD_POOLS.map(({ id, pair }) => ({ id, pair })),
     addresses: {
       script: depot.deployment.address, policy: depot.deployment.policyId, feeReceiver: PREPROD_CONFIG.feeReceiver,

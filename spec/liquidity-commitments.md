@@ -33,3 +33,9 @@ A provider can place an ADA-only liquidity order for the verified Minswap V2 poo
 The claim and redemption previews use the same balanced transaction the wallet signs. They show gross-derived net rewards, the fee deducted from rewards, the two ADA output top-ups, and the network fee. The commitment preview estimates the fee output top-up for a single redemption. Partial claims can add more top-ups.
 
 Campaign reports reconstruct funding, commitment, claim, redemption, and refund events from authenticated state outputs and spent inputs on Preprod. Reserved rewards are the outstanding gross allocation. Delivered LP unit-days count elapsed time from each commitment's contractual start up to maturity. The reported unit cost uses gross rewards already paid. Pool prices, market depth, and price impact require separate market data.
+
+The final signing review uses the balanced transaction’s non-change outputs, network fee, and collateral. Campaign and commitment terms come from the state datum in that transaction. Funding, commitments, settlements, and refunds show their obligations and proceeds before signing.
+
+Discovery and comparison span the supported Preprod pools. The portfolio combines a wallet’s positions and history across those pools, with realized rewards separated by reward asset. Portfolio estimates value both sides of an LP share at the latest verified pool price before fees or price impact.
+
+Issuer analytics reconstruct the balance of locked LP from indexed commitments and redemptions. Provider concentration uses live LP balances by owner address. Retention measures how much eligible LP remained in DEPOT escrow at set intervals after maturity. The retention measurement ends at redemption. The depth comparison uses current authenticated pool reserves and estimates constant-product price impact for an ADA swap before trading fees.

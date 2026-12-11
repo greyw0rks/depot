@@ -1,9 +1,15 @@
-import { cumulativeFee, decodeState, MIN_POOL, TEST_USDC_UNIT, type Campaign, type Position, type State } from "depot-off-chain";
+import { cumulativeFee, decodeState, MIN_POOL, PREPROD_POOLS, TEST_USDC_UNIT, type Campaign, type Position, type State } from "depot-off-chain";
 import { chain } from "./server";
 import { addressTxHashes, indexedTransactions, type IndexedOutput, type IndexedTx } from "./preprod-index";
-import type { CampaignReport, ChainActivity, ReportingView } from "./view";
+import type { CampaignReport, ChainActivity, MarketHistories, PositionHistory, ReportingView } from "./view";
 
-type TrackedPosition = { state: Position; redeemed: boolean };
+type TrackedPosition = {
+  state: Position;
+  committedAt: number;
+  committedTx: string;
+  redeemedAt?: number;
+  redeemedTx?: string;
+};
 type TrackedCampaign = {
   state: Campaign; positions: Map<string, TrackedPosition>; initialTx: string; refunded: boolean;
 };
@@ -20,7 +26,7 @@ function authenticatedState(output: IndexedOutput, address: string, policy: stri
   }
 }
 
-export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: string, asOf: number, pair = MIN_POOL.pair): ReportingView {
+export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: string, asOf: number, pair = MIN_POOL.pair, marketId = MIN_POOL.id): ReportingView {
   const campaigns = new Map<string, TrackedCampaign>();
   const states = new Map<string, State>();
   const activity: ChainActivity[] = [];
@@ -34,8 +40,9 @@ export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: st
         continuing.set(state.id, state);
       }
     }
-    const track = (action: ChainActivity["action"], campaignId: string, positionId?: string, gross?: bigint) => {
-      activity.push({ tx: tx.tx_hash, time: tx.tx_timestamp * 1000, action, campaignId, positionId, gross: gross?.toString() });
+    const time = tx.tx_timestamp * 1000;
+    const track = (action: ChainActivity["action"], campaignId: string, positionId?: string, gross?: bigint, fee?: bigint) => {
+      activity.push({ tx: tx.tx_hash, time, action, campaignId, positionId, gross: gross?.toString(), protocolFee: fee?.toString() });
     };
     if (!spent) {
       for (const state of continuing.values()) {
@@ -51,7 +58,7 @@ export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: st
         campaign.state = next;
         const position = [...continuing.values()].find(s => s.kind === "position" && s.campaignId === spent.id);
         if (position?.kind !== "position") continue;
-        campaign.positions.set(position.id, { state: position, redeemed: false });
+        campaign.positions.set(position.id, { state: position, committedAt: time, committedTx: tx.tx_hash });
         track("commit", spent.id, position.id, position.gross);
       } else {
         campaign.refunded = true;
@@ -63,24 +70,33 @@ export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: st
       const next = continuing.get(spent.id);
       if (next?.kind === "position") {
         position.state = next;
-        track("claim", spent.campaignId, spent.id, next.claimed - spent.claimed);
+        track("claim", spent.campaignId, spent.id, next.claimed - spent.claimed, cumulativeFee(next.claimed) - cumulativeFee(spent.claimed));
       } else {
-        position.redeemed = true;
-        track("redeem", spent.campaignId, spent.id, spent.gross - spent.claimed);
+        position.redeemedAt = time;
+        position.redeemedTx = tx.tx_hash;
+        track("redeem", spent.campaignId, spent.id, spent.gross - spent.claimed, cumulativeFee(spent.gross) - cumulativeFee(spent.claimed));
       }
     }
   }
 
+  const positionHistory: PositionHistory[] = [];
   const summaries: CampaignReport[] = [...campaigns.values()].reverse().map(({ state, positions, initialTx, refunded }) => {
     let committedUnits = 0n, lockedUnits = 0n, allocated = 0n, grossPaid = 0n, fee = 0n, deliveredLpMillis = 0n;
     let redeemedPositions = 0;
     const owners = new Set<string>();
-    for (const { state: position, redeemed } of positions.values()) {
+    for (const { state: position, ...history } of positions.values()) {
+      const redeemed = history.redeemedAt !== undefined;
       committedUnits += position.units;
       allocated += position.gross;
       const paid = redeemed ? position.gross : position.claimed;
       grossPaid += paid;
-      fee += cumulativeFee(paid);
+      const positionFee = cumulativeFee(paid);
+      fee += positionFee;
+      const { id, campaignId, owner, rewardUnit, units, gross, claimed, startsAt, maturesAt } = position;
+      positionHistory.push({
+        id, campaignId, owner, rewardUnit, units: String(units), gross: String(gross), claimed: String(claimed),
+        startsAt, maturesAt, ...history, grossPaid: String(paid), protocolFee: String(positionFee),
+      });
       const until = redeemed ? position.maturesAt : Math.min(asOf, position.maturesAt);
       deliveredLpMillis += position.units * BigInt(Math.max(0, until - position.startsAt));
       owners.add(position.owner);
@@ -98,7 +114,7 @@ export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: st
       status: refunded && !activePositions ? "Closed" : asOf < state.closesAt ? "Enrolling" : "Settling",
     };
   });
-  return { asOf, pair, rewards: { USDC: TEST_USDC_UNIT }, campaigns: summaries, activity: activity.reverse() };
+  return { asOf, pair, marketId, rewards: { USDC: TEST_USDC_UNIT }, campaigns: summaries, activity: activity.reverse(), positions: positionHistory };
 }
 
 const cache = new Map<string, { expires: number; value: Promise<ReportingView> }>();
@@ -110,9 +126,18 @@ export function readReports(marketId?: string | null) {
     const { address, policyId } = depot.deployment;
     const [tip, hashes] = await Promise.all([depot.tip(), addressTxHashes(address)]);
     const transactions = await indexedTransactions(hashes);
-    return summarizeCampaigns(transactions.filter(tx => tx.absolute_slot <= tip.slot), address, policyId, tip.time, pool.pair);
+    return summarizeCampaigns(transactions.filter(tx => tx.absolute_slot <= tip.slot), address, policyId, tip.time, pool.pair, pool.id);
   })();
   cache.set(pool.id, { expires: Date.now() + 20_000, value });
   void value.catch(() => { if (cache.get(pool.id)?.value === value) cache.delete(pool.id); });
   return value;
+}
+
+
+export async function readMarketHistories(): Promise<MarketHistories> {
+  const results = await Promise.allSettled(PREPROD_POOLS.map(pool => readReports(pool.id)));
+  return {
+    reports: results.flatMap(result => result.status === "fulfilled" ? [result.value] : []),
+    unavailable: results.flatMap((result, index) => result.status === "rejected" ? [PREPROD_POOLS[index].id] : []),
+  };
 }

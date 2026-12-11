@@ -1,9 +1,11 @@
 import { ArrowUpRight, CalendarDays, Landmark } from "lucide-react";
 import type { MarketView, ReportingView } from "../../lib/view";
 import { abbreviated, dateLabel, format, reward, timeLabel, usage } from "./display";
+import { IssuerAnalytics } from "./issuer-analytics";
 
-export function IssuerDashboard({ market, addresses, reporting, reportError, busy, retry, reports, refund }: {
+export function IssuerDashboard({ market, markets, addresses, reporting, reportError, busy, retry, reports, refund }: {
   market: MarketView;
+  markets: MarketView[];
   addresses?: Set<string>;
   reporting?: ReportingView;
   reportError: string;
@@ -120,5 +122,6 @@ export function IssuerDashboard({ market, addresses, reporting, reportError, bus
       </li>)}</ul> : <p>No unredeemed positions.</p>}
       {maturities.length > 5 && <p className="market-results">Showing five of {format.format(maturities.length)} unredeemed positions.</p>}
     </section>
+    <IssuerAnalytics market={market} markets={markets} reporting={reporting} campaignIds={ids} livePositions={positions} />
   </>;
 }

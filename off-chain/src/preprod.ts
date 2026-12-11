@@ -69,6 +69,17 @@ export async function verifyPreprodPool(provider: Pick<IFetcher, "fetchAddressUT
   return (await authenticatedPool(provider, pool)).utxo.input;
 }
 
+export async function readPreprodPool(provider: Pick<IFetcher, "fetchAddressUTxOs">, pool = MIN_POOL) {
+  const { utxo, fields } = await authenticatedPool(provider, pool);
+  const integer = (field: unknown) => String((field as { int: number | bigint }).int);
+  return {
+    ref: utxo.input,
+    lpSupply: integer(fields[3]),
+    reserveAda: integer(fields[4]),
+    reserveToken: integer(fields[5]),
+  };
+}
+
 export const MINSWAP_ORDER_ENTERPRISE = "addr_test1wrdf2f2x8pq3wwk3yv936ksmt59rz94mm66yzge8zj9pk7s0kjph3";
 export const MINSWAP_BATCHER_FEE = 2_000_000n;
 export const MINSWAP_ORDER_DEPOSIT = 2_000_000n;
