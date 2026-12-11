@@ -1,7 +1,7 @@
 import {
   applyParamsToScript, deserializeAddress, guard, mConStr0, mConStr1, mConStr2, mConStr3,
   mint, output, resolveScriptHash, serializePlutusScript, spend, TxBuilder, validity,
-  type IFetcher, type ISubmitter, type NetworkInput, type TxPart, type TxWallet, type UTxO,
+  type BuiltTx, type IFetcher, type ISubmitter, type NetworkInput, type TxPart, type TxWallet, type UTxO,
 } from "@meshsdk/core";
 import { bundledBlueprint } from "./blueprint.generated.js";
 import {
@@ -32,6 +32,8 @@ export function depotScript(config: DepotConfig) {
     policyId: resolveScriptHash(applied, LANGUAGE_VERSION),
   };
 }
+
+export const RECEIPT_ADA_FLOOR = 2_000_000n;
 
 type Clock = { slot: number; time: number };
 
@@ -92,7 +94,7 @@ export class Depot {
     const coin = value[ADA] ?? 0n;
     return [output({
       address,
-      value: { ...value, [ADA]: coin >= 2_000_000n ? coin : 2_000_000n },
+      value: { ...value, [ADA]: coin >= RECEIPT_ADA_FLOOR ? coin : RECEIPT_ADA_FLOOR },
       datum: { type: "inline", data: receiptData(source, kind) },
       label: kind,
     })];
@@ -106,10 +108,24 @@ export class Depot {
       [this.config.lpUnit, redeem ? position.units : 0n],
       [position.rewardUnit, due - fee],
     );
-    return [
-      ...this.receipt(position.owner, providerValue, position.utxo.input, "provider"),
-      ...this.receipt(this.config.feeReceiver, makeValue([position.rewardUnit, fee]), position.utxo.input, "fee"),
-    ];
+    const feeValue = makeValue([position.rewardUnit, fee]);
+    return {
+      gross: due, fee, rewardUnit: position.rewardUnit, providerValue, feeValue,
+      parts: [
+        ...this.receipt(position.owner, providerValue, position.utxo.input, "provider"),
+        ...this.receipt(this.config.feeReceiver, feeValue, position.utxo.input, "fee"),
+      ],
+    };
+  }
+
+  private settlementReview(tx: BuiltTx, settlement: ReturnType<Depot["settlement"]>, redeem: boolean) {
+    const lovelace = (label: string) => tx.outputs.find(out => out.label === label)?.value[ADA] ?? 0n;
+    return {
+      tx, rewardUnit: settlement.rewardUnit, gross: settlement.gross, protocolFee: settlement.fee,
+      providerTopUp: lovelace("provider") - (settlement.providerValue[ADA] ?? 0n),
+      feeTopUp: lovelace("fee") - (settlement.feeValue[ADA] ?? 0n),
+      depositReturned: redeem ? DEPOSIT : 0n,
+    };
   }
 
   async fund(wallet: TxWallet, input: Omit<CampaignTerms, "issuer">) {
@@ -175,24 +191,33 @@ export class Depot {
   }
 
   async claim(wallet: TxWallet, position: Live<Position>) {
-    const tip = await this.tip();
-    if (tip.time >= position.maturesAt) throw new Error("This position has matured. Redeem it to receive its remaining rewards.");
-    const vested = vestedReward(position, tip.time);
-    if (vested <= position.claimed) throw new Error("No new rewards have vested at the indexed chain tip.");
-    return this.builder.build([
-      this.spendState(position.utxo, mConStr2([])), guard.pubKey({ address: position.owner }), this.window(tip).part,
-      this.stateOutput({ ...position, claimed: vested }),
-      ...this.settlement(position, vested, false),
-    ], { payer: wallet });
+    return (await this.prepareSettlement(wallet, position, false)).tx;
   }
 
   async redeem(wallet: TxWallet, position: Live<Position>) {
+    return (await this.prepareSettlement(wallet, position, true)).tx;
+  }
+
+  async prepareSettlement(wallet: TxWallet, position: Live<Position>, redeem: boolean) {
     const tip = await this.tip();
-    if (tip.time < position.maturesAt) throw new Error("This position has not reached maturity at the indexed chain tip.");
-    return this.builder.build([
-      this.spendState(position.utxo, mConStr3([])), guard.pubKey({ address: position.owner }), this.window(tip).part,
-      this.burn(position), ...this.settlement(position, position.gross, true),
+    if (redeem && tip.time < position.maturesAt) {
+      throw new Error("This position has not reached maturity at the indexed chain tip.");
+    }
+    if (!redeem && tip.time >= position.maturesAt) {
+      throw new Error("This position has matured. Redeem it to receive its remaining rewards.");
+    }
+    const vested = redeem ? position.gross : vestedReward(position, tip.time);
+    if (!redeem && vested <= position.claimed) {
+      throw new Error("No new rewards have vested at the indexed chain tip.");
+    }
+    const settlement = this.settlement(position, vested, redeem);
+    const tx = await this.builder.build([
+      this.spendState(position.utxo, redeem ? mConStr3([]) : mConStr2([])),
+      guard.pubKey({ address: position.owner }), this.window(tip).part,
+      redeem ? this.burn(position) : this.stateOutput({ ...position, claimed: vested }),
+      ...settlement.parts,
     ], { payer: wallet });
+    return this.settlementReview(tx, settlement, redeem);
   }
 
   async refund(wallet: TxWallet, campaign: Live<Campaign>) {

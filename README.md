@@ -18,11 +18,11 @@ just frontend
 
 Open the local URL printed by Next.js. The app uses Koios Preprod by default. To use your own Blockfrost project, copy `.env.example` to `.env.local`, set `BLOCKFROST_PROJECT_ID` to a **Preprod** key, and run the same command. The key stays on the server.
 
-Connect a CIP-30 wallet set to Preprod. Keep some test ADA in a separate UTxO for collateral. The provider also needs genuine ADA / MIN V2 LP tokens in that wallet. [Cardano test ADA faucet](https://docs.cardano.org/cardano-testnets/tools/faucet/)
+Connect a CIP-30 wallet set to Preprod. Keep some test ADA in a separate UTxO for collateral. Providers can add test ADA to the verified ADA / MIN V2 pool from **Market → Add liquidity**. DEPOT shows the order fees and minimum LP amount before signing, then follows the order until Minswap delivers the LP tokens. [Cardano test ADA faucet](https://docs.cardano.org/cardano-testnets/tools/faucet/)
 
 1. **Fund.** In **Issuer desk**, choose ADA or tUSDC, enter the gross budget, LP capacity, minimum commitment, enrollment window, and term. Review and sign the funding transaction.
-2. **Commit.** Switch to the provider wallet, find the funded campaign in **Market**, and enter the LP units to lock. Review the gross allocation and net reward before signing.
-3. **Settle.** From **Positions**, claim vested rewards as they accrue. At maturity, redeem the LP units, the 4 ADA position deposit, and any outstanding reward. The issuer can refund the unused budget and its own 4 ADA deposit after enrollment closes. **Activity** links the transactions to Cardanoscan.
+2. **Commit.** Switch to the provider wallet, find the funded campaign in **Market**, and enter the LP units to lock. Review the gross allocation, net reward, and estimated fee-output top-up for a single redemption before committing.
+3. **Settle.** From **Positions**, claim vested rewards as they accrue. At maturity, redeem the LP units, the 4 ADA position deposit, and any outstanding reward. The issuer can refund the unused budget and its own 4 ADA deposit after enrollment closes. Each settlement preview shows the network fee, protocol fee, and ADA top-ups before signing. **Campaign reports** shows paid, reserved, and refunded rewards and delivered LP unit-days for live and closed campaigns. **Activity** links the indexed transactions to Cardanoscan.
 
 For a quick run, set a short commitment term and leave enough time in the enrollment window to fund and sign. Confirmations and vesting use the indexed Preprod chain tip.
 

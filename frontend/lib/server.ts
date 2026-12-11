@@ -1,4 +1,4 @@
-import { Depot, MIN_POOL, PREPROD_CONFIG, TEST_USDC_UNIT, verifyPreprodPool } from "depot-off-chain";
+import { DEPOSIT, FEE_BPS, RECEIPT_ADA_FLOOR, Depot, MIN_POOL, PREPROD_CONFIG, TEST_USDC_UNIT, verifyPreprodPool } from "depot-off-chain";
 import { nodePreprodProvider } from "depot-off-chain/node";
 import type { MarketView } from "./view";
 
@@ -15,9 +15,8 @@ export function apiError(error: unknown, status = 400) {
 
 export async function readMarket(): Promise<MarketView> {
   const { provider, depot } = chain();
-  const [market, tip, poolRef, history, outputs] = await Promise.all([
+  const [market, tip, poolRef, outputs] = await Promise.all([
     depot.list(), depot.tip(), verifyPreprodPool(provider),
-    provider.fetchAddressTxs(depot.deployment.address, { maxPage: 1 }).catch(() => []),
     provider.fetchAddressUTxOs(depot.deployment.address),
   ]);
   return {
@@ -28,6 +27,7 @@ export async function readMarket(): Promise<MarketView> {
       reference: outputs.find((u) => u.output.scriptHash === depot.deployment.policyId)?.input,
     },
     rewards: { USDC: TEST_USDC_UNIT },
+    terms: { deposit: String(DEPOSIT), receiptFloor: String(RECEIPT_ADA_FLOOR), feeBps: String(FEE_BPS) },
     campaigns: market.campaigns.map(({ utxo, budget, capacity, minimum, availableUnits, availableReward, ...campaign }) => ({
       ...campaign, ref: utxo.input, budget: String(budget), capacity: String(capacity), minimum: String(minimum),
       availableUnits: String(availableUnits), availableReward: String(availableReward),
@@ -35,6 +35,5 @@ export async function readMarket(): Promise<MarketView> {
     positions: market.positions.map(({ utxo, units, gross, claimed, ...position }) => ({
       ...position, units: String(units), gross: String(gross), claimed: String(claimed), ref: utxo.input,
     })),
-    history: history.map((tx) => tx.hash),
   };
 }

@@ -29,9 +29,74 @@ export type MarketView = {
   pool: { pair: string; dex: string; lpUnit: string; ref: Ref };
   addresses: { script: string; policy: string; feeReceiver: string; reference?: Ref };
   rewards: { USDC: string };
+  terms: { deposit: string; receiptFloor: string; feeBps: string };
   campaigns: CampaignView[];
   positions: PositionView[];
-  history: string[];
 };
 
 export const explorer = "https://preprod.cardanoscan.io";
+
+export type TransactionReview = {
+  tx: string;
+  networkFee: string;
+  expiresAt?: number;
+  settlement?: {
+    rewardUnit: string;
+    gross: string;
+    protocolFee: string;
+    providerTopUp: string;
+    feeTopUp: string;
+    depositReturned: string;
+  };
+  acquisition?: {
+    amount: string;
+    expected: string;
+    minimum: string;
+    batcherFee: string;
+    deposit: string;
+    outputIndex: number;
+  };
+};
+
+export type ChainActivity = {
+  tx: string;
+  time: number;
+  campaignId: string;
+  action: "fund" | "commit" | "claim" | "redeem" | "refund";
+  positionId?: string;
+  gross?: string;
+};
+
+export type CampaignReport = {
+  id: string;
+  issuer: string;
+  initialTx: string;
+  rewardUnit: string;
+  budget: string;
+  capacity: string;
+  closesAt: number;
+  duration: number;
+  activePositions: number;
+  redeemedPositions: number;
+  providers: number;
+  committedUnits: string;
+  lockedUnits: string;
+  allocated: string;
+  reserved: string;
+  grossPaid: string;
+  protocolFee: string;
+  unallocated: string;
+  refunded: string;
+  deliveredLpMillis: string;
+  status: "Enrolling" | "Settling" | "Closed";
+};
+
+export type ReportingView = {
+  asOf: number;
+  pair: string;
+  rewards: { USDC: string };
+  campaigns: CampaignReport[];
+  activity: ChainActivity[];
+};
+
+export type LpOrderStatus = { status: "submitted" | "pending" | "filled" | "returned" | "processed"; tx?: string; units?: string };

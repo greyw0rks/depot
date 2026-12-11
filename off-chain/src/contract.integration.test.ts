@@ -98,7 +98,14 @@ describe.skipIf(!indexer)("DEPOT lifecycle on Yaci", () => {
     await expect(depot.redeem(providerA, posA)).rejects.toThrow("has not reached maturity");
     await waitFor(async () => (await depot.tip()).time >= posA.startsAt + 20_000 ? true : undefined,
       "partial vesting");
-    const claim = await submit(await depot.claim(providerA, posA));
+    const review = await depot.prepareSettlement(providerA, posA, false);
+    expect(review.rewardUnit).toBe(rewardUnit);
+    expect(review.protocolFee).toBe(cumulativeFee(review.gross));
+    expect(review.providerTopUp).toBe(2_000_000n);
+    expect(review.feeTopUp).toBe(2_000_000n);
+    expect(review.depositReturned).toBe(0n);
+    expect(review.tx.fee).toBeGreaterThan(0n);
+    const claim = await submit(review.tx);
     const updatedA = await waitFor(async () => {
       const next = (await depot.list()).positions.find((position) => position.id === posA.id);
       return next && next.claimed > 0n ? next : undefined;

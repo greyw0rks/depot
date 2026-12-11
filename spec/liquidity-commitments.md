@@ -25,3 +25,11 @@ Commitments spend the campaign UTxO to enforce shared budget and capacity. Claim
 - Campaign and position names are BLAKE2b-256 hashes of a one-byte domain tag, the seed transaction ID, and its eight-byte big-endian output index. A position uses the campaign output consumed by its `Commit`. The minting rules tie each mint or burn to the corresponding authorized state transition.
 - Continuing script outputs require the exact expected inline datum, state token, address, and asset quantities. Each transaction spends at most one input controlled by this deployment. Settlement outputs identify both the source UTxO and the obligation, and pay the required value to the recorded full address.
 - ContractsLibrary’s authorization and linear vesting predicates determine who may act and how much they may claim. DEPOT implements the LP lock, reward reservations, fee accounting, state authentication, and principal redemption.
+
+## Preprod wallet flow and reporting
+
+A provider can place an ADA-only liquidity order for the verified Minswap V2 pool. DEPOT quotes the estimated and minimum LP output, the batcher fee, the order deposit, and the Cardano fee before wallet signing. The Minswap batcher settles the order to the provider's wallet. The provider then commits the received LP tokens in a separate DEPOT transaction.
+
+The claim and redemption previews use the same balanced transaction the wallet signs. They show gross-derived net rewards, the fee deducted from rewards, the two ADA output top-ups, and the network fee. The commitment preview estimates the fee output top-up for a single redemption. Partial claims can add more top-ups.
+
+Campaign reports reconstruct funding, commitment, claim, redemption, and refund events from authenticated state outputs and spent inputs on Preprod. Reserved rewards are the outstanding gross allocation. Delivered LP unit-days count elapsed time from each commitment's contractual start up to maturity. The reported unit cost uses gross rewards already paid. Pool prices, market depth, and price impact require separate market data.
