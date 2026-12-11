@@ -88,7 +88,7 @@ export function IssuerDashboard({ market, addresses, reporting, reportError, bus
             <td>{reward(campaign.budget, campaign.rewardUnit, market)}
               {current && <small>{reward(current.availableReward, current.rewardUnit, market)} unused</small>}</td>
             <td>{timeLabel(campaign.duration)}<small>Enrollment ends {dateLabel(campaign.closesAt)}</small></td>
-            <td><span className="tag">{status}</span></td>
+            <td><span className="tag campaign-status" data-status={status}>{status}</span></td>
             <td>{current && market.tip.time >= current.closesAt
               ? <button className="button neutral" disabled={busy} onClick={() => refund(id)}>Refund</button>
               : <button className="button neutral" disabled={busy} onClick={() => reports(id)}>View report</button>}</td>

@@ -353,7 +353,7 @@ export default function DepotApp() {
 
   const editorial = page === "Market" || page === "Issuer desk";
 
-  return <div className={editorial ? "shell editorial-workspace" : "shell"}>
+  return <div className="shell editorial-workspace">
     <aside className="sidebar">
       <a href="/" className="brand" aria-label="DEPOT home"><span className="mark" aria-hidden><i /><i /><i /></span>DEPOT</a>
       <nav aria-label="DEPOT workspace">
@@ -394,7 +394,7 @@ export default function DepotApp() {
         </div>
       </header>
       <div className="content">
-        <div className={editorial ? "page-title workspace-title" : "page-title"}>
+        <div className={page === "Market" ? "page-title workspace-title workspace-market-title" : editorial ? "page-title workspace-title" : "page-title"}>
           <div>
             {editorial && <p className="workspace-eyebrow">{page === "Market" ? "Provider marketplace" : "Issuer dashboard"}</p>}
             <h1>{page === "Market" ? "Discover liquidity opportunities" : page}</h1><p>{subtitles[page]}</p>
