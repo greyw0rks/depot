@@ -14,7 +14,7 @@
   --focus: #317a50;
   --danger: #812d24;
   --danger-bg: #fcf1eb;
-  font-family: "Instrument Sans Variable", sans-serif;
+  font-family: "Manrope Variable", system-ui, sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

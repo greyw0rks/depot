@@ -12,6 +12,7 @@ import { Portfolio } from "./portfolio";
 import { ReviewPanel } from "./review";
 import { SiteHeader } from "../site-header";
 import { FinancialSummary } from "../financial-summary";
+import { AmbientScene } from "../ambient-scene";
 import { workspaceViews, WorkspaceLauncher, type Page } from "./launcher";
 import { ThemePicker, useWorkspaceTheme } from "./theme";
 import { asAddress } from "../../lib/wallet-address";
@@ -468,8 +469,9 @@ export default function DepotApp() {
 
     <main id="workspace-content" tabIndex={-1}>
       <div className="content">
-        <div className="page-title workspace-title">
-          <div>
+        <div className="page-title workspace-title motion-stage">
+          {theme !== "terminal" && <AmbientScene className="workspace-wave" />}
+          <div className="motion-enter" key={page}>
             {editorial && <p className="workspace-eyebrow">Cardano Preprod</p>}
             <h1>{page === "Market" ? "Discover liquidity opportunities" : workspaceViews.find(view => view.page === page)?.label}</h1><p>{subtitles[page]}</p>
           </div>

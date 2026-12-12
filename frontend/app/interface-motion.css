@@ -1,0 +1,191 @@
+.chromatic {
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+}
+
+.chromatic .site-brand {
+  font-family: "Space Grotesk Variable", "Manrope Variable", sans-serif;
+  font-weight: 700;
+}
+
+.motion-stage { position: relative; isolation: isolate; }
+.ambient-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+.workspace-wave {
+  inset-inline: auto 0;
+  width: min(70%, 730px);
+  opacity: .75;
+}
+.chromatic[data-theme="arctic"] .workspace-wave { opacity: .35; }
+.chromatic[data-theme="eclipse"] .workspace-wave { opacity: .27; }
+.chromatic[data-theme="terminal"] .workspace-wave { display: none; }
+
+.financial-readout { align-items: center; }
+.financial-readout div > strong { font-weight: 350; }
+.financial-detail { margin-top: 3px; font-size: 13px; }
+.financial-select button {
+  min-height: 58px;
+  border-radius: 13px;
+  gap: 4px;
+  position: relative;
+}
+.financial-select button strong { display: flex; gap: 7px; align-items: center; }
+.financial-select button strong svg { flex: none; }
+.financial-select button[aria-pressed="true"] { box-shadow: inset 0 -2px 0 #162c2d36; }
+
+.issuer-meta { margin: 0; }
+.issuer-meta > div { display: flex; align-items: center; gap: 8px; }
+.issuer-meta > div > svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 50%;
+  flex: none;
+}
+.issuer-meta dt { color: var(--muted); font-size: 11px; }
+.issuer-meta dd { margin: 0; font-size: 14px; font-weight: 680; }
+
+.chromatic .issuer-workspace { gap: 8px; }
+.issuer-toolbar {
+  margin-bottom: 16px;
+}
+.issuer-toolbar h2, .activity-heading h2 {
+  font-size: clamp(19px, 2.3vw, 24px);
+  font-weight: 670;
+  letter-spacing: -.04em;
+}
+.issuer-search { min-width: min(145px, 100%); }
+.issuer-search svg {
+  position: absolute;
+  inset: 50% auto auto 10px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.chromatic .issuer-search input { padding-inline-start: 32px; }
+.issuer-layout {
+  margin-inline-start: auto;
+  border-radius: 99px;
+  background: var(--canvas);
+}
+.issuer-layout button[aria-pressed="true"] { background: var(--mint); }
+.issuer-card {
+  min-width: 0;
+  padding: clamp(12px, 1.65vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  color: var(--ink);
+  background: var(--solid);
+}
+.issuer-card h3 { font-size: 15px; font-weight: 730; }
+.issuer-card :is(header p, small, dt) { font-size: 11px; color: var(--muted); }
+.issuer-card footer { border-top: 1px solid var(--line); padding-top: 7px; }
+.issuer-card .button { font-size: 12px; padding-inline: 10px; }
+.issuer-card-terms { margin: 0; }
+.issuer-card-terms dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.issuer-pair { display: flex; flex: none; align-items: center; padding-inline-end: 4px; }
+.issuer-pair i {
+  display: inline-grid;
+  place-items: center;
+  background: #c6e8ec;
+  color: #162b2d;
+  border: 2px solid var(--solid);
+  border-radius: 50%;
+  width: 27px;
+  height: 27px;
+  font-style: normal;
+  font-size: 14px;
+  font-weight: 750;
+}
+.issuer-pair i + i {
+  margin-inline-start: -8px;
+  background: #d9c9ef;
+  font-size: 8px;
+}
+@media (min-width: 1060px) {
+  .issuer-list .issuer-card {
+    grid-template-columns: minmax(132px, 1fr) minmax(124px, 1fr) minmax(120px, .9fr);
+    align-items: center;
+  }
+  .issuer-list .issuer-card footer { grid-column: 1 / -1; }
+}
+
+.activity-heading { margin-bottom: 15px; }
+.activity-group + .activity-group { margin-top: 20px; }
+.activity-group h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 680;
+  font-size: 13px;
+  margin-bottom: 7px;
+}
+.activity-group h3 span { font-variant-numeric: tabular-nums; font-weight: 600; }
+.activity-group p { font-size: 13px; }
+.activity-stack { display: grid; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.activity-stack li {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  color: #1a2726;
+  background: #e0cbf7;
+}
+.activity-stack li[data-tone="pending"] { background: #fff49c; }
+.activity-stack li:is([data-tone="fund"], [data-tone="redeem"]) { background: #b2efc7; }
+.activity-stack li[data-tone="refund"] { background: #ffd4b8; }
+.activity-stack a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 30px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.activity-stack a:hover { text-decoration: underline; }
+.activity-stack :is(time, span) { font-size: 11px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes depot-enter {
+    from { opacity: 0; transform: translateY(7px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes depot-meter {
+    from { opacity: .6; transform: translateY(5px) scaleX(.97); }
+    to { opacity: 1; transform: translateY(0) scaleX(1); }
+  }
+  .motion-enter, .motion-panel:not([hidden]), .issuer-card, .activity-stack li {
+    animation: depot-enter 350ms var(--ease-out) both;
+  }
+  .financial-select button { animation: depot-meter 420ms var(--ease-out) both; }
+  .financial-select button:nth-child(2), .activity-stack li:nth-child(2) { animation-delay: 35ms; }
+  .financial-select button:nth-child(3), .activity-stack li:nth-child(3) { animation-delay: 65ms; }
+  .financial-select button:nth-child(4), .activity-stack li:nth-child(4) { animation-delay: 95ms; }
+  .chromatic :is(.site-nav button, .site-nav a, .button, .icon-button, .folder-nav button, .financial-select button, .issuer-card, .opportunity-card) {
+    transition: background-color 210ms var(--ease-out), border-color 210ms var(--ease-out),
+      box-shadow 240ms var(--ease-out), color 210ms var(--ease-out), translate 240ms var(--ease-out);
+  }
+  @media (hover: hover) {
+    .chromatic :is(.button, .financial-select button):hover:enabled { translate: 0 -1px; }
+    .chromatic :is(.issuer-card, .opportunity-card):hover {
+      translate: 0 -2px;
+      box-shadow: 0 9px 22px #0c343217;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient-scene { display: none; }
+  .chromatic :is(.button, .landing-button, .icon-button) { transition: none; }
+}
+@media (max-width: 560px) {
+  .workspace-wave { width: 100%; }
+  .issuer-search { order: 1; flex-basis: 100%; }
+}

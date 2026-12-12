@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, ChartNoAxesColumnIncreasing, CircleCheck, Landmark, Layers3, Radio } from "lucide-react";
 import { FinancialSummary } from "./financial-summary";
+import { AmbientScene } from "./ambient-scene";
 
 const report = "/app?campaign=43ee5047614a7db94b60dcd508ce3985f98b34a379ad67423ab5322d52175a47";
 const offers = [
@@ -14,7 +15,8 @@ const offers = [
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 
 export function ProductPreview() {
-  return <section className="product-preview" aria-labelledby="preview-title">
+  return <section className="product-preview motion-stage motion-enter" aria-labelledby="preview-title">
+    <AmbientScene />
     <header><h2 id="preview-title"><Layers3 size={18} aria-hidden /> Liquidity overview</h2><span>Illustrative preview</span></header>
     <FinancialSummary label="Example financial breakdown" metrics={[
       ["Committed liquidity", "$284,750", "Example value across two markets"],
