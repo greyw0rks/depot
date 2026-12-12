@@ -11,6 +11,9 @@ import { Marketplace } from "./marketplace";
 import { Portfolio } from "./portfolio";
 import { ReviewPanel } from "./review";
 import { SiteHeader } from "../site-header";
+import { FinancialSummary } from "../financial-summary";
+import { workspaceViews, WorkspaceLauncher, type Page } from "./launcher";
+import { ThemePicker, useWorkspaceTheme } from "./theme";
 import { asAddress } from "../../lib/wallet-address";
 import "./workspace.css";
 import { defaultMarket, explorer, type MarketChoice, type CampaignView, type MarketView, type MarketHistories, type Ref, type CampaignReport, type LpOrderStatus, type ReportingView, type TransactionReview } from "../../lib/view";
@@ -24,10 +27,8 @@ type WalletApi = {
 };
 type Extension = { name?: string; enable(): Promise<WalletApi> };
 type Account = { name: string; api: WalletApi; address: string; addresses: Set<string> };
-type Page = "Market" | "Positions" | "Issuer desk" | "Campaign reports" | "Activity";
 type Action = "fund" | "commit" | "claim" | "redeem" | "refund" | "acquire";
 
-const nav: Page[] = ["Market", "Positions", "Issuer desk", "Campaign reports", "Activity"];
 const subtitles: Record<Page, string> = {
   Market: "Explore funded campaigns and compare rewards, available capacity, and lock periods.",
   Positions: "Track your locked LP units, vested rewards, and maturity dates.",
@@ -90,6 +91,7 @@ function OpenOutput({ refData }: { refData: Ref }) {
 }
 
 export default function DepotApp() {
+  const [theme, changeTheme] = useWorkspaceTheme();
   const [page, setPage] = useState<Page>("Market");
   const [marketId, setMarketId] = useState(defaultMarket);
   const currentMarket = useRef(defaultMarket);
@@ -430,14 +432,15 @@ export default function DepotApp() {
 
   const editorial = page === "Market" || page === "Issuer desk";
 
-  return <div className="shell editorial-workspace">
+  return <div className="shell editorial-workspace chromatic" data-theme={theme}>
     <a href="#workspace-content" className="workspace-skip">Skip to content</a>
     <div className="workspace-header-bar">
       <SiteHeader className="workspace-header" label="DEPOT workspace"
-        navigation={nav.map((name) => <button key={name} type="button" disabled={Boolean(pending)}
-          aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}>{name}</button>)}
+        navigation={workspaceViews.map(({ page: name, label }) => <button key={name} type="button" disabled={Boolean(pending)}
+          aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}>{label}</button>)}
         actions={<div className="top-actions">
-          <div className="workspace-network"><i aria-hidden /> Cardano Preprod</div>
+          <ThemePicker theme={theme} change={changeTheme} />
+          <WorkspaceLauncher disabled={Boolean(pending)} navigate={navigate} terminal={() => changeTheme("terminal")} />
           <button className="icon-button" onClick={() => {
             void refresh(true);
             if (page === "Market" || page === "Positions" || page === "Issuer desk") void refreshCatalog();
@@ -448,7 +451,7 @@ export default function DepotApp() {
             <button className="button primary" disabled={Boolean(pending)} aria-expanded={walletMenu} onClick={() => {
               setWallets(installedWallets());
               setWalletMenu(!walletMenu);
-            }}><Wallet size={17} />{account ? abbreviated(account.address, 11) : "Connect wallet"}</button>
+            }}><Wallet size={17} /><span className="wallet-label">{account ? abbreviated(account.address, 11) : "Connect wallet"}</span></button>
             {walletMenu && <section className="wallet-menu" aria-label="Wallet connection">
               <div className="wallet-menu-title"><strong>{account ? account.name : "Choose a wallet"}</strong>
                 <button className="icon-button" aria-label="Close wallet menu" onClick={() => setWalletMenu(false)}><X size={16} /></button>
@@ -465,10 +468,10 @@ export default function DepotApp() {
 
     <main id="workspace-content" tabIndex={-1}>
       <div className="content">
-        <div className={page === "Market" ? "page-title workspace-title workspace-market-title" : editorial ? "page-title workspace-title" : "page-title"}>
+        <div className="page-title workspace-title">
           <div>
-            {editorial && <p className="workspace-eyebrow">{page === "Market" ? "Provider marketplace" : "Issuer dashboard"}</p>}
-            <h1>{page === "Market" ? "Discover liquidity opportunities" : page}</h1><p>{subtitles[page]}</p>
+            {editorial && <p className="workspace-eyebrow">Cardano Preprod</p>}
+            <h1>{page === "Market" ? "Discover liquidity opportunities" : workspaceViews.find(view => view.page === page)?.label}</h1><p>{subtitles[page]}</p>
           </div>
           {page === "Issuer desk" && market && <a className="button primary" href="#fund-campaign"><Plus size={17} aria-hidden />Create campaign</a>}
         </div>
@@ -671,6 +674,12 @@ function CampaignReportPanel({ report, reporting, close }: {
         <p><span className="mono">{abbreviated(report.id, 16)}</span> · {timeLabel(report.duration)} term · <TxLink tx={report.initialTx}>Funding transaction</TxLink></p></div>
         <button type="button" className="button neutral" onClick={close}>All campaigns</button>
       </div>
+      <FinancialSummary label="Campaign reward breakdown" metrics={[
+        ["Reward budget", money(report.budget), "Original campaign funding"],
+        ["Gross rewards paid", money(report.grossPaid), "Includes protocol fees"],
+        ["Reserved and unpaid", money(report.reserved), "Outstanding rewards"],
+        ["Refunded rewards", money(report.refunded), "Returned to the issuer"],
+      ]} />
       <dl className="report-metrics">{stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <p>{report.providers} {report.providers === 1 ? "provider" : "providers"} · {report.activePositions} open · {report.redeemedPositions} redeemed · Indexed {dateLabel(reporting.asOf)}</p>
       <p>Cost uses gross rewards paid and elapsed contracted LP time. Market depth and price impact require separate market data.</p>

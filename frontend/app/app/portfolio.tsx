@@ -1,4 +1,5 @@
 import { ArrowUpRight, Layers3 } from "lucide-react";
+import { FinancialSummary } from "../financial-summary";
 import { explorer, type MarketHistories, type MarketView, type PositionView } from "../../lib/view";
 import { abbreviated, dateLabel, format, reward, timeLabel } from "./display";
 
@@ -53,13 +54,12 @@ export function Portfolio({ markets, histories, balances, addresses, incompleteM
   return <>
     <section aria-labelledby="portfolio-overview">
       <div className="section-title"><div><h2 id="portfolio-overview">Wallet overview</h2><p>Eligible holdings and rewards across supported Preprod pools.</p></div></div>
-      <dl className="metric-grid">
-        <div className="workspace-card metric-card"><dt>Estimated portfolio value</dt><dd>{estimate}</dd><dd className="metric-note">Available and locked LP at current pool spot prices</dd></div>
-        <div className="workspace-card metric-card"><dt>Claimable rewards</dt><dd>{totalByAsset(claimable)}</dd><dd className="metric-note">Vested rewards after the protocol fee</dd></div>
-        <div className="workspace-card metric-card"><dt>Realized rewards</dt><dd>{histories?.reports.length ? totalByAsset(realized) : "—"}</dd><dd className="metric-note">Indexed payouts after the protocol fee</dd></div>
-        <div className="workspace-card metric-card"><dt>Unredeemed positions</dt><dd>{positions.length}</dd><dd className="metric-note">Across loaded markets</dd></div>
-        <div className="workspace-card metric-card"><dt>Next maturity</dt><dd>{nextMaturity ? dateLabel(nextMaturity.position.maturesAt) : "—"}</dd><dd className="metric-note">{nextMaturity?.market.pool.pair ?? "No upcoming unlock"}</dd></div>
-      </dl>
+      <FinancialSummary label="Provider balances" metrics={[
+        ["Estimated portfolio value", estimate, "Available and locked LP at current pool spot prices"],
+        ["Claimable rewards", totalByAsset(claimable), "Vested rewards after the protocol fee"],
+        ["Realized rewards", histories?.reports.length ? totalByAsset(realized) : "—", "Indexed payouts after the protocol fee"],
+        ["Unredeemed positions", String(positions.length), nextMaturity ? "Next maturity " + dateLabel(nextMaturity.position.maturesAt) : "No upcoming unlock"],
+      ]} />
       {incompleteMarkets && <p className="market-results" role="status">Some live markets are unavailable. Position totals can be incomplete.</p>}
       {Boolean(histories?.unavailable.length) && <p className="market-results" role="status">Some position histories are unavailable. Realized rewards can be incomplete.</p>}
     </section>

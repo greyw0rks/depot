@@ -1,16 +1,15 @@
-import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  ArrowRight, ArrowUpRight, Boxes, CircleCheck, Clock3, Layers3, LockKeyhole, ShieldCheck, Wallet,
+  ArrowRight, ArrowUpRight, CircleCheck, Clock3, Layers3, LockKeyhole, ShieldCheck, Wallet,
 } from "lucide-react";
 import LiveMarket from "./live-market";
 import { SiteBrand, SiteHeader } from "./site-header";
 import "./landing.css";
+import { PricingCalculator, ProductPreview, ProductShowcase } from "./product-preview";
 
 const docs = "https://github.com/greyw0rks/depot#readme";
-const report = "/app?campaign=ddda1b6bd9910009267dede7747f4f4afbccccec98ec8ff16edc50e2cbae9541";
-const hero = "/depot-reservoir.webp";
+const report = "/app?campaign=43ee5047614a7db94b60dcd508ce3985f98b34a379ad67423ab5322d52175a47";
 
 const stages = [
   { icon: Wallet, title: "Fund a campaign", detail: "Choose an LP target, a reward budget, and the length of the commitment. The budget is escrowed on Cardano.", link: "/app?view=issuer", action: "Open issuer desk" },
@@ -31,22 +30,22 @@ export default async function Home({ searchParams }: {
   const { campaign } = await searchParams;
   if (typeof campaign === "string" && /^[a-f0-9]{64}$/.test(campaign)) redirect("/app?campaign=" + campaign);
 
-  return <div className="landing">
+  return <div className="landing chromatic">
     <a href="#main" className="landing-skip">Skip to content</a>
     <SiteHeader className="landing-width" label="Main navigation"
-      navigation={<><a href="#market">Market</a><a href="#how">How it works</a><a href="#security">Security</a><a href="#faq">FAQ</a></>}
-      actions={<Link className="landing-button landing-header-action" href="/app">Open app <ArrowUpRight size={17} aria-hidden /></Link>} />
+      navigation={<><a href="#products">Products</a><a href="#market">Markets</a><a href="#solutions">Solutions</a><a href="#pricing">Pricing</a></>}
+      actions={<Link className="landing-button landing-header-action" href="/app">Launch DEPOT <ArrowUpRight size={17} aria-hidden /></Link>} />
 
     <main id="main" className="landing-width">
       <section className="landing-hero" aria-labelledby="hero-title">
         <div className="landing-hero-copy">
-          <p className="landing-eyebrow"><span aria-hidden /> The liquidity marketplace for Cardano</p>
-          <h1 id="hero-title">Liquidity is a resource.{" "}<span className="landing-hero-accent">Make it work for you.<span className="landing-pill" aria-hidden><Image src={hero} alt="" fill sizes="114px" /></span></span></h1>
+          <p className="landing-eyebrow"><span aria-hidden /> The liquidity operating system</p>
+          <h1 id="hero-title">Liquidity.<br /><span className="landing-hero-accent">On your terms.</span></h1>
           <div className="landing-hero-details">
-            <p>Fund a market with a defined budget and term, or earn rewards by committing eligible liquidity. See the terms before you sign.</p>
+            <p>Acquire, commit, and manage liquidity through transparent financial agreements on Cardano.</p>
             <div className="landing-actions">
-              <Link className="landing-button landing-primary" href="/app">Explore markets <ArrowRight size={17} aria-hidden /></Link>
-              <Link className="landing-button landing-outline" href="/app?view=issuer">Launch a campaign <ArrowUpRight size={17} aria-hidden /></Link>
+              <Link className="landing-button landing-primary" href="/app">Launch DEPOT <ArrowUpRight size={17} aria-hidden /></Link>
+              <a className="landing-button landing-outline" href="#market">Explore markets <ArrowRight size={17} aria-hidden /></a>
             </div>
           </div>
           <ul className="landing-proof" aria-label="Protocol capabilities">
@@ -55,16 +54,7 @@ export default async function Home({ searchParams }: {
           </ul>
         </div>
 
-        <div className="landing-art">
-          <Image src={hero} alt="Interlocking frosted mint reservoirs with light flowing through translucent channels" fill priority
-            sizes="(max-width: 880px) 100vw, 48vw" />
-          <div className="landing-art-shade" aria-hidden />
-          <div className="landing-art-top"><span className="landing-testnet"><i /> Cardano Preprod</span></div>
-          <div className="landing-art-bottom">
-            <div className="landing-glass"><span className="landing-glass-icon"><Boxes size={18} aria-hidden /></span><div><small>Supported markets</small><strong>3 verified pools</strong><span>Minswap V2</span></div></div>
-            <Link className="landing-art-link" href={report}>View a settlement <ArrowUpRight size={17} aria-hidden /></Link>
-          </div>
-        </div>
+        <ProductPreview />
       </section>
 
       <div className="landing-integrations" aria-label="Live infrastructure">
@@ -91,13 +81,24 @@ export default async function Home({ searchParams }: {
         <LiveMarket />
       </section>
 
-      <section className="landing-roles" aria-label="Issuer and provider workspaces">
+      <section className="landing-roles" id="solutions" aria-label="Issuer and provider workspaces">
         <article><p className="landing-eyebrow"><span aria-hidden /> For issuers</p><h2>Buy liquidity with confidence.</h2>
           <p>Set your budget, duration, and LP capacity. Follow what was committed, paid, and refunded in the campaign report.</p>
           <Link className="landing-inline" href="/app?view=issuer">Open issuer desk <ArrowUpRight size={16} aria-hidden /></Link></article>
         <article><p className="landing-eyebrow"><span aria-hidden /> For providers</p><h2>Put your liquidity to work.</h2>
           <p>Acquire eligible LP tokens, see your payout and costs before signing, and track when your positions unlock.</p>
           <Link className="landing-inline" href="/app?view=positions">Open positions <ArrowUpRight size={16} aria-hidden /></Link></article>
+      </section>
+
+      <section className="landing-section" id="products" aria-labelledby="products-title">
+        <div className="landing-section-heading"><h2 id="products-title">From budget to settlement.</h2></div>
+        <ProductShowcase />
+      </section>
+
+      <section className="landing-section landing-pricing" id="pricing" aria-labelledby="pricing-title">
+        <div className="landing-section-heading"><h2 id="pricing-title">Pay as rewards settle.</h2>
+          <p>DEPOT collects 3% of distributed campaign rewards. Estimate the fee for a planned payout.</p></div>
+        <PricingCalculator />
       </section>
 
       <section className="landing-section landing-security" id="security" aria-labelledby="security-title">
@@ -123,7 +124,7 @@ export default async function Home({ searchParams }: {
 
     <footer className="landing-footer landing-width">
       <SiteBrand />
-      <p>Buy liquidity. Commit capital. Build deeper markets.</p>
+      <p>Capital meets opportunity.</p>
       <div><Link href={report}>Campaign report</Link><a href={docs} target="_blank" rel="noreferrer">Documentation <ArrowUpRight size={14} aria-hidden /></a></div>
     </footer>
   </div>;
