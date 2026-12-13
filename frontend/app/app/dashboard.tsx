@@ -69,9 +69,9 @@ export function DashboardPoolPicker({ choices, marketId, disabled, choose }: {
   </select></span></label>;
 }
 
-export function DashboardRail({ title, children }: { title: string; children: ReactNode }) {
+export function DashboardRail({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   const heading = useId();
-  return <aside className="overview-activity" aria-labelledby={heading}>
+  return <aside id={id} className="overview-activity" aria-labelledby={heading}>
     <div className="overview-activity-tab"><h2 id={heading}>{title}</h2></div>
     <div className="overview-panel">{children}</div>
   </aside>;

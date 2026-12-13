@@ -231,3 +231,28 @@
 .portfolio-cards { grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr)); }
 .portfolio-cards .explorer-link { white-space: normal; overflow-wrap: anywhere; font-size: 11px; }
 .portfolio-cards footer p { font-size: 12px; font-weight: 620; }
+
+.overview-rail-stack { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.overview-rail-stack .overview-panel { min-height: 0; }
+#pools { scroll-margin-top: 14px; }
+.overview-pool-list { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 5px; }
+.overview-pool-option {
+  width: 100%;
+  min-height: 47px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border: 1px solid var(--overview-line);
+  border-radius: 10px;
+  background: var(--solid);
+  color: var(--ink);
+  text-align: left;
+}
+.overview-pool-option:hover:enabled, .overview-pool-option[aria-pressed="true"] { background: var(--mint); }
+.overview-pool-option strong { display: block; font-size: 13px; }
+.overview-pool-option small { display: block; font-size: 11px; color: var(--muted); }
+.overview-pool-proof { font-size: 13px; margin-top: 10px; }
+.overview-pool-proof summary { cursor: pointer; padding-block: 5px; }
+.overview-pool-proof .verified-links { margin-top: 5px; }

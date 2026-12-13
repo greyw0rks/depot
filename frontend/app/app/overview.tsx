@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Grid2X2, List, Search } from "lucide-react";
-import { DashboardHero, DashboardPoolPicker, DashboardRail } from "./dashboard";
-import { explorer, type CampaignView, type MarketChoice, type MarketView, type ReportingView } from "../../lib/view";
-import { abbreviated, dateLabel, format, reward, timeLabel, usage } from "./display";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Wallet } from "lucide-react";
+import { DashboardHero, DashboardRail } from "./dashboard";
+import { explorer, type MarketView, type ReportingView } from "../../lib/view";
+import { abbreviated, dateLabel, format, reward, timeLabel } from "./display";
+
+const overviewPanels = ["Campaigns", "Positions", "Analytics"] as const;
+type OverviewPanel = typeof overviewPanels[number];
 
 const eventLabels = {
   fund: "Campaign funded",
@@ -17,36 +20,28 @@ const eventLabels = {
 type Props = {
   market?: MarketView;
   catalog: MarketView[];
-  choices: MarketChoice[];
   marketId: string;
   reporting?: ReportingView;
   reportError: boolean;
-  catalogIncomplete: boolean;
   motion: boolean;
   busy: boolean;
   choose: (id: string) => void;
-  browse: () => void;
+  campaigns: ReactNode;
+  poolTools: ReactNode;
   portfolio: () => void;
   activity: () => void;
   reports: () => void;
-  select: (market: MarketView, campaign: CampaignView) => void;
 };
 
-export function Overview({ market, catalog, choices, marketId, reporting, reportError, catalogIncomplete, motion,
-  busy, choose, browse, portfolio, activity, reports, select }: Props) {
-  const [panel, setPanel] = useState<"Campaigns" | "Positions" | "Analytics">("Campaigns");
-  const [list, setList] = useState(false);
-  const [query, setQuery] = useState("");
+export function Overview({ market, catalog, marketId, reporting, reportError, motion,
+  busy, choose, campaigns, poolTools, portfolio, activity, reports }: Props) {
+  const [panel, setPanel] = useState<OverviewPanel>("Campaigns");
   const positions = [...(market?.positions ?? [])].sort((a, b) => a.maturesAt - b.maturesAt);
   const locking = positions.find(position => market && position.maturesAt > market.tip.time);
-  const open = catalog.flatMap(entry => entry.campaigns
-    .filter(c => c.closesAt > entry.tip.time && BigInt(c.availableUnits) >= BigInt(c.minimum))
-    .map(campaign => ({ entry, campaign }))).sort((a, b) => a.campaign.closesAt - b.campaign.closesAt);
-  const matches = open.filter(({ entry, campaign }) =>
-    (entry.pool.pair + " " + entry.pool.dex + " " + campaign.id).toLowerCase().includes(query.trim().toLowerCase()));
   const locked = positions.reduce((sum, p) => sum + BigInt(p.units), 0n);
-  const available = open.filter(({ entry }) => entry.pool.id === marketId)
-    .reduce((sum, { campaign }) => sum + BigInt(campaign.availableUnits), 0n);
+  const available = (market?.campaigns ?? []).reduce((sum, campaign) =>
+    market && campaign.closesAt > market.tip.time && BigInt(campaign.availableUnits) >= BigInt(campaign.minimum)
+      ? sum + BigInt(campaign.availableUnits) : sum, 0n);
   const recent = reporting?.activity.slice(0, 4) ?? [];
 
   return <div className="overview">
@@ -54,50 +49,26 @@ export function Overview({ market, catalog, choices, marketId, reporting, report
       ["Committed liquidity", market ? format.format(locked) + " LP" : "—"],
       ["Remaining open capacity", market ? format.format(available) + " LP" : "—"],
     ]} meta={<>
-      <DashboardPoolPicker choices={choices} marketId={marketId} disabled={busy} choose={choose} />
+      <div><Wallet size={17} aria-hidden /><span>Selected pool<strong>{market?.pool.pair ?? "—"}</strong></span></div>
       <div><CircleCheck size={17} aria-hidden /><span>DEX<strong>{market?.pool.dex ?? "—"}</strong></span></div>
     </>} extra={{
-      label: "Next maturity", value: locking && market ? timeLabel(locking.maturesAt - market.tip.time) : "—",
+      label: "Next maturity", value: locking && market ? timeLabel(locking.maturesAt - market.tip.time) : positions.length ? "Ready to redeem" : "—",
       open: () => setPanel("Positions"),
-    }} action={<button type="button" className="overview-commit button primary" disabled={busy} onClick={browse}>
-      Explore markets <ArrowRight size={15} aria-hidden />
-    </button>} />
+    }} action={<a className="overview-commit button primary" href="#pools">
+      Explore pools <ArrowRight size={15} aria-hidden />
+    </a>} />
 
     <div className="overview-panels">
       <section className="overview-work" aria-label="Overview panels">
         <div className="folder-nav overview-tabs" role="group" aria-label="Overview sections">
-          {(["Campaigns", "Positions", "Analytics"] as const).map(name => <button type="button" key={name}
-            aria-pressed={panel === name} onClick={() => setPanel(name)}>{name}</button>)}
+          {overviewPanels.map(name => <button type="button" key={name}
+            aria-pressed={panel === name} disabled={busy && panel !== name} onClick={() => setPanel(name)}>{name}</button>)}
           <button type="button" disabled={busy} onClick={reports}>Reports <ArrowUpRight size={14} aria-hidden /></button>
         </div>
-        <div className="overview-panel motion-panel" key={panel}>
-          {panel === "Campaigns" && <>
-            <div className="overview-toolbar">
-              <h2><strong>{open.length}</strong> Open campaigns</h2>
-              <label className="overview-search"><Search size={15} aria-hidden /><span className="sr">Search campaigns</span>
-                <input type="search" value={query} placeholder="Search campaigns" onChange={event => setQuery(event.target.value)} /></label>
-              <div className="overview-views" role="group" aria-label="Campaign layout">
-                <button type="button" className="icon-button" aria-label="Grid view" aria-pressed={!list} onClick={() => setList(false)}><Grid2X2 size={16} /></button>
-                <button type="button" className="icon-button" aria-label="List view" aria-pressed={list} onClick={() => setList(true)}><List size={17} /></button>
-              </div>
-            </div>
-            {catalogIncomplete && <p className="overview-empty" role="status">Loading all market snapshots…</p>}
-            {matches.length ? <div className={"overview-cards" + (list ? " overview-list" : "")}>
-              {matches.map(({ entry, campaign }) => {
-                const paid = usage(BigInt(campaign.capacity) - BigInt(campaign.availableUnits), campaign.capacity);
-                return <article className="overview-card issuer-card" key={campaign.id}>
-                  <header><span className="issuer-pair" aria-hidden><i>₳</i><i>{entry.pool.pair.split(" / ")[1]}</i></span>
-                    <div><h3>{entry.pool.pair}</h3><p>{entry.pool.dex} · <span className="mono" title={campaign.id}>{abbreviated(campaign.id)}</span></p></div></header>
-                  <div className="overview-card-budget"><strong>{reward(campaign.budget, campaign.rewardUnit, entry)}</strong>
-                    <small>{timeLabel(campaign.duration)} lock</small></div>
-                  <div className="capacity"><progress max={100} value={paid} aria-label="Campaign capacity filled" />
-                    <div><span>{format.format(BigInt(campaign.availableUnits))} LP left</span><span>{paid}% filled</span></div></div>
-                  <button className="button neutral" type="button" disabled={busy} onClick={() => select(entry, campaign)}>
-                    View terms <ArrowUpRight size={14} aria-hidden /></button>
-                </article>;
-              })}
-            </div> : !catalogIncomplete && <p className="overview-empty">{open.length ? "No matching campaigns." : "No campaigns are enrolling right now."}</p>}
-          </>}
+        <div className="overview-panel motion-panel market-dashboard-panel" hidden={panel !== "Campaigns"}>
+          {campaigns}
+        </div>
+        {(panel === "Positions" || panel === "Analytics") && <div className="overview-panel motion-panel" key={panel}>
           {panel === "Positions" && <>
             <div className="overview-toolbar"><h2>{positions.length} Unredeemed positions</h2>
               <button type="button" className="button neutral" disabled={busy} onClick={portfolio}>Your portfolio <ArrowUpRight size={14} aria-hidden /></button></div>
@@ -115,17 +86,37 @@ export function Overview({ market, catalog, choices, marketId, reporting, report
               <div><dt>Current network slot</dt><dd>{format.format(market.tip.slot)}</dd></div>
             </dl> : <p className="overview-empty">Pool data is unavailable.</p>}
           </>}
-        </div>
+        </div>}
       </section>
-      <DashboardRail title="Activity">
-        <div className="overview-activity-heading"><span><CalendarDays size={16} aria-hidden />Recent transactions</span><strong>{recent.length}</strong></div>
-        {recent.length ? <ul className="activity-stack">{recent.map(event => <li key={event.tx} data-tone={event.action}>
-          <a href={explorer + "/transaction/" + event.tx} target="_blank" rel="noreferrer">{eventLabels[event.action]} <ArrowUpRight size={15} aria-hidden /></a>
-          <time dateTime={new Date(event.time).toISOString()}>{dateLabel(event.time)}</time>
-        </li>)}</ul> : <p className="overview-empty">{reportError ? "Activity is temporarily unavailable." :
-          reporting ? "No transactions indexed for this pool yet." : "Loading Preprod activity…"}</p>}
-        <button type="button" className="button text" disabled={busy} onClick={activity}>All activity <ArrowRight size={14} aria-hidden /></button>
-      </DashboardRail>
+      <div className="overview-rail-stack">
+        <DashboardRail title="Pools" id="pools">
+          <div className="overview-activity-heading"><span>Verified Minswap pools</span><strong>{catalog.length}</strong></div>
+          {catalog.length ? <ul className="overview-pool-list">
+            {catalog.map(entry => {
+              const { pool } = entry;
+              const active = pool.id === marketId;
+              return <li key={pool.id}>
+                <button type="button" className="overview-pool-option" disabled={busy} aria-pressed={active}
+                  onClick={() => choose(pool.id)}>
+                  <span className="issuer-pair" aria-hidden><i>₳</i><i>{pool.pair.split(" / ")[1]}</i></span>
+                  <span><strong>{pool.pair}</strong><small>{reward(pool.reserveAda, "lovelace", entry)} reserve</small></span>
+                  {active ? <CircleCheck size={16} aria-hidden /> : <ArrowRight size={16} aria-hidden />}
+                </button>
+              </li>;
+            })}
+          </ul> : <p className="overview-empty">Waiting for pool snapshots…</p>}
+          {poolTools}
+        </DashboardRail>
+        <DashboardRail title="Activity">
+          <div className="overview-activity-heading"><span><CalendarDays size={16} aria-hidden />Recent transactions</span><strong>{recent.length}</strong></div>
+          {recent.length ? <ul className="activity-stack">{recent.map(event => <li key={event.tx} data-tone={event.action}>
+            <a href={explorer + "/transaction/" + event.tx} target="_blank" rel="noreferrer">{eventLabels[event.action]} <ArrowUpRight size={15} aria-hidden /></a>
+            <time dateTime={new Date(event.time).toISOString()}>{dateLabel(event.time)}</time>
+          </li>)}</ul> : <p className="overview-empty">{reportError ? "Activity is temporarily unavailable." :
+            reporting ? "No transactions indexed for this pool yet." : "Loading Preprod activity…"}</p>}
+          <button type="button" className="button text" disabled={busy} onClick={activity}>All activity <ArrowRight size={14} aria-hidden /></button>
+        </DashboardRail>
+      </div>
     </div>
   </div>;
 }

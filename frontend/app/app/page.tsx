@@ -15,7 +15,7 @@ import { FinancialSummary } from "../financial-summary";
 import { AmbientScene } from "../ambient-scene";
 import { IssuerApplication } from "./issuer-application";
 import { Overview } from "./overview";
-import { DashboardHero, DashboardPoolPicker, DashboardRail } from "./dashboard";
+import { DashboardPoolPicker } from "./dashboard";
 import { workspaceViews, WorkspaceLauncher, type Page } from "./launcher";
 import { ThemePicker, useWorkspaceTheme } from "./theme";
 import { asAddress } from "../../lib/wallet-address";
@@ -154,7 +154,7 @@ export default function DepotApp() {
   }, []);
 
   useEffect(() => {
-    if (page !== "Overview" && page !== "Market" && page !== "Positions" && page !== "Issuer desk") return;
+    if (page !== "Overview" && page !== "Positions" && page !== "Issuer desk") return;
     void refreshCatalog();
     const timer = window.setInterval(() => { void refreshCatalog(); }, 35_000);
     return () => window.clearInterval(timer);
@@ -219,7 +219,12 @@ export default function DepotApp() {
       } else {
         setReportId("");
         const view = params.get("view");
-        setPage(view === "issuer" ? "Issuer desk" : view === "positions" ? "Positions" : view === "reports" ? "Campaign reports" : view === "activity" ? "Activity" : view === "markets" || opportunity ? "Market" : "Overview");
+        if (view === "markets") {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("view");
+          window.history.replaceState(null, "", url);
+        }
+        setPage(view === "issuer" ? "Issuer desk" : view === "positions" ? "Positions" : view === "reports" ? "Campaign reports" : view === "activity" ? "Activity" : "Overview");
       }
     };
     restore();
@@ -236,7 +241,7 @@ export default function DepotApp() {
   }, [needReports, refreshReports]);
 
   useEffect(() => {
-    if (!account || (page !== "Market" && page !== "Positions") || !market) return;
+    if (!account || (page !== "Overview" && page !== "Positions") || !market) return;
     let ignore = false;
     async function readBalance(wallet: Account) {
       try {
@@ -298,7 +303,7 @@ export default function DepotApp() {
     else url.searchParams.delete("campaign");
     if (nextMarket === defaultMarket) url.searchParams.delete("market");
     else url.searchParams.set("market", nextMarket);
-    const view = next === "Market" && !opportunity ? "markets" : next === "Issuer desk" ? "issuer" : next === "Positions" ? "positions" :
+    const view = next === "Issuer desk" ? "issuer" : next === "Positions" ? "positions" :
       next === "Campaign reports" && !id ? "reports" : next === "Activity" ? "activity" : "";
     if (view) url.searchParams.set("view", view);
     else url.searchParams.delete("view");
@@ -400,7 +405,6 @@ export default function DepotApp() {
   const discoveryMarkets = new Map((catalog ?? []).map(entry => [entry.pool.id, entry]));
   if (market) discoveryMarkets.set(market.pool.id, market);
   const availableMarkets = [...discoveryMarkets.values()];
-  const poolUnits = market?.positions.reduce((total, position) => total + BigInt(position.units), 0n) ?? 0n;
   const active = open.find((campaign) => campaign.id === selected);
   const indexed = reporting?.activity ?? [];
   const history = [
@@ -448,7 +452,7 @@ export default function DepotApp() {
 
   const access = issuerAccess?.address === issuerAddress ? issuerAccess?.status : undefined;
   const canFund = access === "approved";
-  const dashboard = page === "Overview" || page === "Market" || page === "Positions" || page === "Issuer desk";
+  const dashboard = page === "Overview" || page === "Positions" || page === "Issuer desk";
   const motion = theme !== "terminal";
   const poolPicker = <DashboardPoolPicker choices={markets} marketId={marketId} disabled={transactionBusy}
     choose={id => navigate(page, "", id)} />;
@@ -479,7 +483,7 @@ export default function DepotApp() {
           <WorkspaceLauncher disabled={Boolean(pending)} navigate={navigate} terminal={() => changeTheme("terminal")} />
           <button className="icon-button" onClick={() => {
             void refresh(true);
-            if (page === "Overview" || page === "Market" || page === "Positions" || page === "Issuer desk") void refreshCatalog();
+            if (page === "Overview" || page === "Positions" || page === "Issuer desk") void refreshCatalog();
             if (page === "Positions") void refreshHistories();
             if (needReports) void refreshReports();
           }} aria-label="Refresh Preprod data" title="Refresh Preprod data" disabled={loading}><RotateCw size={17} /></button>
@@ -526,79 +530,56 @@ export default function DepotApp() {
           market={market} busy={Boolean(pending)} cancel={() => setPrepared(undefined)} confirm={() => void confirmPrepared()} />}
         {!market && loading && page !== "Overview" && <section className="skeleton" aria-busy="true" aria-label="Loading Cardano Preprod" />}
 
-        {page === "Overview" && <Overview market={market} catalog={availableMarkets} choices={markets} marketId={marketId}
-          reporting={reporting} reportError={Boolean(reportError)} catalogIncomplete={!catalog && !catalogError}
-          motion={theme !== "terminal"} busy={transactionBusy} choose={id => navigate("Overview", "", id)}
-          browse={() => navigate("Market")} portfolio={() => navigate("Positions")} activity={() => navigate("Activity")}
-          reports={() => navigate("Campaign reports")} select={(target, campaign) => navigate("Market", "", target.pool.id, campaign.id)} />}
-
-        {page === "Market" && <>
-          <DashboardHero title="Markets" motion={motion} metrics={[
-            ["Committed liquidity", market ? format.format(poolUnits) + " LP" : "—"],
-            ["Open campaigns in this pool", market ? format.format(open.length) : "—"],
-            ["Unredeemed positions", market ? format.format(market.positions.length) : "—"],
-          ]} meta={poolPicker} action={<button type="button" className="overview-commit button primary"
-            disabled={!market || transactionBusy} onClick={openAcquisition}>Get LP tokens <ArrowRight size={15} aria-hidden /></button>} />
-          <div className="overview-panels">
-            <section className="overview-work" aria-label="Campaign marketplace">
-              <div className="folder-nav overview-tabs"><h2 className="dashboard-panel-heading">Campaigns</h2></div>
-              <div className="overview-panel market-dashboard-panel">
-                <Marketplace markets={availableMarkets} selected={selected} busy={transactionBusy}
-                  loading={!catalog && !catalogError} unavailable={catalogError || Boolean(catalog && availableMarkets.length < markets.length)}
-                  create={() => navigate("Issuer desk")}
-                  select={(target, campaign) => navigate("Market", "", target.pool.id, campaign.id)}
-                  commitment={active && market && <CommitPanel key={active.id} campaign={active} market={market} units={units ?? active.minimum}
-                    setUnits={setUnits} balance={lpBalance}
-                    acquire={() => { setSelected(undefined); openAcquisition(); }}
-                    busy={transactionBusy} close={() => setSelected(undefined)}
-                    submit={() => void transact("commit", { id: active.id, units: units ?? active.minimum })} />} />
+        {page === "Overview" && <Overview market={market} catalog={availableMarkets} marketId={marketId}
+          reporting={reporting} reportError={Boolean(reportError)} motion={motion} busy={transactionBusy}
+          choose={id => navigate("Overview", "", id)} portfolio={() => navigate("Positions")}
+          activity={() => navigate("Activity")} reports={() => navigate("Campaign reports")}
+          campaigns={<Marketplace markets={availableMarkets} selected={selected} busy={transactionBusy}
+            loading={!catalog && !catalogError} unavailable={catalogError || Boolean(catalog && availableMarkets.length < markets.length)}
+            create={() => navigate("Issuer desk")}
+            select={(target, campaign) => navigate("Overview", "", target.pool.id, campaign.id)}
+            commitment={active && market && <CommitPanel key={active.id} campaign={active} market={market} units={units ?? active.minimum}
+              setUnits={setUnits} balance={lpBalance}
+              acquire={() => { setSelected(undefined); openAcquisition(); }}
+              busy={transactionBusy} close={() => setSelected(undefined)}
+              submit={() => void transact("commit", { id: active.id, units: units ?? active.minimum })} />} />}
+          poolTools={market ? <>
+            <section className="surface acquire-panel workspace-card" aria-labelledby="acquire-heading">
+              <div className="section-title">
+                <div><h2 id="acquire-heading" tabIndex={-1}>Get Minswap LP tokens</h2>
+                  <p>{lpBalance === undefined ? "Provide test ADA to the verified " + market.pool.pair + " pool." : format.format(BigInt(lpBalance)) + " eligible LP units in your wallet"}</p></div>
+                <button type="button" className="button neutral" aria-expanded={showAcquisition}
+                  onClick={() => setShowAcquisition(!showAcquisition)}>{showAcquisition ? "Hide form" : "Add liquidity"}</button>
               </div>
-            </section>
-            <DashboardRail title="Pool tools">
-              {market ? <>
-                <div className="overview-rail-item">
-                  <div className="overview-activity-heading"><span className="pool-symbol" aria-hidden><span>₳</span><span>{market.pool.pair.split(" / ")[1]}</span></span>
-                    <div><h3>{market.pool.pair}</h3><p>{market.pool.dex}</p></div></div>
-                  <OpenOutput refData={market.pool.ref} />
+              {showAcquisition && <form onSubmit={event => {
+                event.preventDefault();
+                if (acquisitionAmount !== undefined && acquisitionAmount >= 1_000_000n) void transact("acquire", { amount: String(acquisitionAmount) });
+              }}>
+                <label>Test ADA to deposit<input inputMode="decimal" required value={acquireAmount}
+                  onChange={event => setAcquireAmount(event.target.value)} disabled={transactionBusy || orderPending} /></label>
+                <div className="form-foot"><p>Minswap settles the order separately. Once LP tokens arrive, you can commit them to a campaign.</p>
+                  <button className="button primary" disabled={transactionBusy || orderPending || acquisitionAmount === undefined || acquisitionAmount < 1_000_000n}>
+                    Review LP order <ArrowRight size={16} />
+                  </button>
                 </div>
-                <section className="surface acquire-panel workspace-card" aria-labelledby="acquire-heading">
-                  <div className="section-title">
-                    <div><h2 id="acquire-heading" tabIndex={-1}>Get Minswap LP tokens</h2>
-                      <p>{lpBalance === undefined ? "Provide test ADA to the verified " + market.pool.pair + " pool." : format.format(BigInt(lpBalance)) + " eligible LP units in your wallet"}</p></div>
-                    <button type="button" className="button neutral" aria-expanded={showAcquisition}
-                      onClick={() => setShowAcquisition(!showAcquisition)}>{showAcquisition ? "Hide form" : "Add liquidity"}</button>
-                  </div>
-                  {showAcquisition && <form onSubmit={event => {
-                    event.preventDefault();
-                    if (acquisitionAmount !== undefined && acquisitionAmount >= 1_000_000n) void transact("acquire", { amount: String(acquisitionAmount) });
-                  }}>
-                    <label>Test ADA to deposit<input inputMode="decimal" required value={acquireAmount}
-                      onChange={event => setAcquireAmount(event.target.value)} disabled={transactionBusy || orderPending} /></label>
-                    <div className="form-foot"><p>Minswap settles the order separately. Once LP tokens arrive, you can commit them to a campaign.</p>
-                      <button className="button primary" disabled={transactionBusy || orderPending || acquisitionAmount === undefined || acquisitionAmount < 1_000_000n}>
-                        Review LP order <ArrowRight size={16} />
-                      </button>
-                    </div>
-                  </form>}
-                  {orderRef && <div className="order-status" role="status">
-                    <p>{orderError || orderText[order?.status ?? "submitted"]} {order?.units && format.format(BigInt(order.units)) + " LP units."}</p>
-                    <div className="verified-links"><TxLink tx={orderRef.txHash}>View order</TxLink>
-                      {order?.tx && <TxLink tx={order.tx}>View settlement</TxLink>}
-                      {orderPending && <a className="explorer-link" href="https://testnet-preprod.minswap.org/orders" target="_blank" rel="noreferrer">Manage on Minswap <ArrowUpRight size={14} /></a>}
-                    </div>
-                  </div>}
-                </section>
-                <section className="verified workspace-card">
-                  <div><h2>Verify DEPOT on-chain</h2><p>Inspect the original market deployment and its reference output.</p></div>
-                  <div className="verified-links">
-                    <a href={explorer + "/address/" + market.addresses.script} target="_blank" rel="noreferrer" className="explorer-link">Script address <ArrowUpRight size={14} /></a>
-                    {market.addresses.reference ? <OpenOutput refData={market.addresses.reference} /> : <span>Reference publication pending</span>}
-                  </div>
-                </section>
-              </> : <p className="overview-empty">Pool tools appear when the market snapshot loads.</p>}
-            </DashboardRail>
-          </div>
-        </>}
+              </form>}
+              {orderRef && <div className="order-status" role="status">
+                <p>{orderError || orderText[order?.status ?? "submitted"]} {order?.units && format.format(BigInt(order.units)) + " LP units."}</p>
+                <div className="verified-links"><TxLink tx={orderRef.txHash}>View order</TxLink>
+                  {order?.tx && <TxLink tx={order.tx}>View settlement</TxLink>}
+                  {orderPending && <a className="explorer-link" href="https://testnet-preprod.minswap.org/orders" target="_blank" rel="noreferrer">Manage on Minswap <ArrowUpRight size={14} /></a>}
+                </div>
+              </div>}
+            </section>
+            <details className="overview-pool-proof">
+              <summary>Verify pool and DEPOT contracts</summary>
+              <div className="verified-links">
+                <OpenOutput refData={market.pool.ref} />
+                <a href={explorer + "/address/" + market.addresses.script} target="_blank" rel="noreferrer" className="explorer-link">Original script <ArrowUpRight size={14} /></a>
+                {market.addresses.reference && <TxLink tx={market.addresses.reference.txHash}>Script reference</TxLink>}
+              </div>
+            </details>
+          </> : null} />}
 
         {page === "Issuer desk" && market && <>
           <IssuerDashboard market={market} markets={availableMarkets} addresses={account?.addresses} reporting={reporting}
@@ -630,7 +611,7 @@ export default function DepotApp() {
         </>}
 
         {page === "Positions" && <Portfolio markets={availableMarkets} histories={histories} balances={lpHoldings}
-          addresses={account?.addresses} motion={motion} busy={transactionBusy} browse={() => navigate("Market")}
+          addresses={account?.addresses} motion={motion} busy={transactionBusy} browse={() => navigate("Overview")}
           incompleteMarkets={!catalog || catalogError || availableMarkets.length < markets.length}
           transact={(action, id, target) => {
             if (target !== marketId) navigate("Positions", "", target);

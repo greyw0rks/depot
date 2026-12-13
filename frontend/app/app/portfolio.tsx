@@ -58,7 +58,7 @@ export function Portfolio({ markets, histories, balances, addresses, incompleteM
       ["Realized rewards", histories?.reports.length ? totalByAsset(realized) : "—", "Indexed payouts after the protocol fee"],
       ["Unredeemed positions", addresses ? String(positions.length) : "—", nextMaturity ? "Next maturity " + dateLabel(nextMaturity.position.maturesAt) : undefined],
     ]} meta={<div><Wallet size={17} aria-hidden /><span>Wallet<strong>{addresses ? "Connected" : "Disconnected"}</strong></span></div>}
-      action={<button type="button" className="overview-commit button primary" onClick={browse} disabled={busy}>Explore markets <ArrowRight size={15} aria-hidden /></button>} />
+      action={<button type="button" className="overview-commit button primary" onClick={browse} disabled={busy}>Explore campaigns <ArrowRight size={15} aria-hidden /></button>} />
     {addresses && incompleteMarkets && <p className="market-results" role="status">Some live markets are unavailable. Position totals can be incomplete.</p>}
     {Boolean(histories?.unavailable.length) && <p className="market-results" role="status">Some position histories are unavailable. Realized rewards can be incomplete.</p>}
     <div className="overview-panels">
