@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
-import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/manrope";
+import "@fontsource-variable/space-grotesk";
+import "./utilities.css";
 import "./styles.css";
+import "./site-header.css";
+import "./chromatic.css";
+import "./interface-motion.css";
 
 export const metadata: Metadata = {
   title: "DEPOT | Cardano Liquidity Marketplace",

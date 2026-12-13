@@ -1,369 +1,131 @@
-"use client";
-
-import { bech32 } from "@scure/base";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
-  ArrowRight, ArrowUpRight, Boxes, CircleCheck, Clock3, History, Landmark, Layers3,
-  Plus, RotateCw, Wallet, X,
+  ArrowRight, ArrowUpRight, CircleCheck, Clock3, Layers3, LockKeyhole, ShieldCheck, Wallet,
 } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { explorer, type CampaignView, type MarketView, type PositionView, type Ref } from "../lib/view";
+import LiveMarket from "./live-market";
+import { SiteBrand, SiteHeader } from "./site-header";
+import "./landing.css";
+import { PricingCalculator, ProductPreview, ProductShowcase } from "./product-preview";
 
-type WalletApi = {
-  getNetworkId(): Promise<number>;
-  getChangeAddress(): Promise<string>;
-  getUsedAddresses(): Promise<string[]>;
-  getUtxos(): Promise<string[] | null>;
-  signTx(tx: string, partialSign?: boolean): Promise<string>;
-};
-type Extension = { name?: string; enable(): Promise<WalletApi> };
-type Account = { name: string; api: WalletApi; address: string; addresses: Set<string> };
-type Page = "Market" | "Positions" | "Issuer desk" | "Activity";
-type Action = "fund" | "commit" | "claim" | "redeem" | "refund";
+const docs = "https://github.com/greyw0rks/depot#readme";
+const report = "/app?campaign=43ee5047614a7db94b60dcd508ce3985f98b34a379ad67423ab5322d52175a47";
 
-const nav = [
-  { name: "Market", icon: Boxes },
-  { name: "Positions", icon: Layers3 },
-  { name: "Issuer desk", icon: Landmark },
-  { name: "Activity", icon: History },
-] as const;
-const subtitles: Record<Page, string> = {
-  Market: "Find funded campaigns for the ADA / MIN pool.",
-  Positions: "Track your locked LP units, vested rewards, and maturity dates.",
-  "Issuer desk": "Set a budget and buy a defined number of LP unit-days.",
-  Activity: "Follow submitted transactions and verify them on Cardano.",
-};
-const actions: Record<Action, string> = {
-  fund: "Fund campaign", commit: "Commit LP units", claim: "Claim vested rewards",
-  redeem: "Redeem LP and rewards", refund: "Refund unused rewards",
-};
-const format = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
-const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const stages = [
+  { icon: Wallet, title: "Fund a campaign", detail: "Choose an LP target, a reward budget, and the length of the commitment. The budget is escrowed on Cardano.", link: "/app?view=issuer", action: "Become an Issuer" },
+  { icon: Layers3, title: "Commit liquidity", detail: "Find a funded campaign and lock eligible Minswap LP units. DEPOT reserves your share of the rewards when you commit.", link: "/app", action: "Explore opportunities" },
+  { icon: CircleCheck, title: "Settle rewards", detail: "Claim vested rewards as they accrue and recover your LP units at maturity. Every settlement has a public receipt.", link: report, action: "See a settled campaign" },
+];
+const questions = [
+  { q: "What am I committing?", a: "Eligible LP units from the campaign’s verified Minswap V2 pool. The commitment fixes the quantity and duration. The market value of the underlying position can change." },
+  { q: "Who can withdraw the LP tokens?", a: "The recorded position owner can redeem them at maturity. DEPOT has no unilateral withdrawal authority." },
+  { q: "When are rewards available?", a: "Rewards vest over the commitment term. You can claim vested rewards during the term and collect the remainder when you redeem." },
+  { q: "What does DEPOT charge?", a: "The protocol collects 3% of distributed rewards. Claims and redemptions can also require Cardano network fees and ADA top-ups. The app shows those costs before you sign." },
+  { q: "Which network and markets are supported?", a: "DEPOT operates on Cardano Preprod with verified ADA / MIN, ADA / HOSKY, and ADA / INDY Minswap V2 pools. Use test ADA and a CIP-30 wallet configured for Preprod." },
+];
 
-function abbreviated(value: string, length = 9) {
-  return value.slice(0, length) + "…" + value.slice(-5);
-}
-function dateLabel(time: number) {
-  return date.format(time) + " UTC";
-}
-function timeLabel(ms: number) {
-  const minutes = ms / 60_000;
-  if (minutes < 1) return format.format(ms / 1000) + " sec";
-  if (minutes < 60) return format.format(minutes) + " min";
-  if (minutes < 1440) return new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(minutes / 60) + " hr";
-  return new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(minutes / 1440) + " days";
-}
-function reward(amount: string | bigint, unit: string, market: MarketView) {
-  const n = BigInt(amount);
-  const label = unit === "lovelace" ? "ADA" : unit === market.rewards.USDC ? "tUSDC" : "";
-  if (!label) return format.format(n) + " units";
-  const fraction = (n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-  return format.format(n / 1_000_000n) + (fraction ? "." + fraction : "") + " " + label;
-}
-function asAddress(hex: string) {
-  if (hex.startsWith("addr_test1")) return hex;
-  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) throw new Error("The wallet returned an invalid address.");
-  const input = Uint8Array.from(hex.match(/../g)!, (byte) => Number.parseInt(byte, 16));
-  if ((input[0] & 15) !== 0) throw new Error("Switch your wallet to Cardano Preprod.");
-  return bech32.encode("addr_test", bech32.toWords(input), 200);
-}
-function installedWallets() {
-  const cardano = (window as unknown as { cardano?: Record<string, Partial<Extension>> }).cardano ?? {};
-  return Object.entries(cardano).filter((entry): entry is [string, Extension] => typeof entry[1]?.enable === "function");
-}
-async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch(path, body ? {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  } : { cache: "no-store" });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "The Preprod request failed. Try again.");
-  return result as T;
-}
-function messageOf(error: unknown) {
-  if (error instanceof Error) return error.message;
-  if (error && typeof error === "object" && "info" in error && typeof error.info === "string") return error.info;
-  return "The wallet did not complete the request.";
-}
-function TxLink({ tx, children }: { tx: string; children?: React.ReactNode }) {
-  return <a href={explorer + "/transaction/" + tx} target="_blank" rel="noreferrer" className="explorer-link">
-    {children ?? <span className="mono">{abbreviated(tx)}</span>} <ArrowUpRight size={14} />
-  </a>;
-}
-function OpenOutput({ refData }: { refData: Ref }) {
-  return <TxLink tx={refData.txHash}>View output <span className="mono">#{refData.outputIndex}</span></TxLink>;
-}
+export default async function Home({ searchParams }: {
+  searchParams: Promise<{ campaign?: string | string[] }>;
+}) {
+  const { campaign } = await searchParams;
+  if (typeof campaign === "string" && /^[a-f0-9]{64}$/.test(campaign)) redirect("/app?campaign=" + campaign);
 
-export default function DepotApp() {
-  const [page, setPage] = useState<Page>("Market");
-  const [market, setMarket] = useState<MarketView>();
-  const [loadError, setLoadError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [account, setAccount] = useState<Account>();
-  const [walletMenu, setWalletMenu] = useState(false);
-  const [wallets, setWallets] = useState<[string, Extension][]>([]);
-  const [selected, setSelected] = useState<string>();
-  const [units, setUnits] = useState("");
-  const [pending, setPending] = useState("");
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; hash?: string }>();
-  const [sent, setSent] = useState<{ tx: string; label: string }[]>([]);
-  const refresh = useCallback(async (manual = false) => {
-    if (manual) setLoading(true);
-    try {
-      setMarket(await request<MarketView>("/api/market"));
-      setLoadError("");
-    } catch (error) {
-      setLoadError(messageOf(error));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  return <div className="landing chromatic">
+    <a href="#main" className="landing-skip">Skip to content</a>
+    <SiteHeader className="landing-width" label="Main navigation"
+      navigation={<><a href="#products">Products</a><a href="#market">Markets</a><a href="#solutions">Solutions</a><a href="#pricing">Pricing</a></>}
+      actions={<Link className="landing-button landing-header-action" href="/app">Launch DEPOT <ArrowUpRight size={17} aria-hidden /></Link>} />
 
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 35_000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
-
-  function navigate(next: Page) {
-    setPage(next);
-    setSelected(undefined);
-  }
-
-  async function connect(name: string, extension: Extension) {
-    try {
-      setNotice(undefined);
-      const api = await extension.enable();
-      if (await api.getNetworkId() !== 0) throw new Error("Switch the wallet extension to Preprod and reconnect.");
-      const address = asAddress(await api.getChangeAddress());
-      const used = (await api.getUsedAddresses()).map(asAddress);
-      setAccount({ name, api, address, addresses: new Set([address, ...used]) });
-      setWalletMenu(false);
-    } catch (error) {
-      setNotice({ text: messageOf(error), error: true });
-    }
-  }
-
-  async function transact(action: Action, args: object) {
-    if (!account) {
-      setWallets(installedWallets());
-      setWalletMenu(true);
-      setNotice({ text: "Connect a Preprod wallet to continue." });
-      return;
-    }
-    try {
-      setNotice(undefined);
-      setPending("Checking Preprod inputs…");
-      const [changeAddress, networkId, utxos] = await Promise.all([
-        account.api.getChangeAddress(), account.api.getNetworkId(), account.api.getUtxos(),
-      ]);
-      const { tx } = await request<{ tx: string }>("/api/transactions", {
-        action, ...args, wallet: { changeAddress, networkId, utxos },
-      });
-      setPending("Review the transaction in your wallet…");
-      const witnesses = await account.api.signTx(tx, false);
-      setPending("Submitting to Preprod…");
-      const { txHash } = await request<{ txHash: string }>("/api/transactions", { action: "submit", tx, witnesses });
-      setSent((items) => [{ tx: txHash, label: actions[action] }, ...items]);
-      setNotice({ text: "Submitted. The update will appear after Preprod indexes the transaction.", hash: txHash });
-      setSelected(undefined);
-      await refresh();
-    } catch (error) {
-      setNotice({ text: messageOf(error), error: true });
-    } finally {
-      setPending("");
-    }
-  }
-
-  const open = market?.campaigns.filter((campaign) => campaign.closesAt > market.tip.time &&
-    BigInt(campaign.availableUnits) >= BigInt(campaign.minimum)) ?? [];
-  const poolUnits = market?.positions.reduce((total, position) => total + BigInt(position.units), 0n) ?? 0n;
-  const owned = market?.positions.filter((position) => account?.addresses.has(position.owner)) ?? [];
-  const issued = market?.campaigns.filter((campaign) => account?.addresses.has(campaign.issuer)) ?? [];
-  const active = open.find((campaign) => campaign.id === selected);
-  const history = [...sent, ...(market?.history ?? []).filter((tx) => !sent.some((entry) => entry.tx === tx))
-    .map((tx) => ({ tx, label: "DEPOT on-chain transaction" }))];
-
-  function fund(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!market) return;
-    const fields = new FormData(event.currentTarget);
-    const budget = String(fields.get("budget"));
-    if (!/^\d+(?:\.\d{1,6})?$/.test(budget)) {
-      setNotice({ text: "Enter the reward budget with up to six decimal places.", error: true });
-      return;
-    }
-    const [whole, decimal = ""] = budget.split(".");
-    void transact("fund", {
-      rewardUnit: fields.get("rewardUnit"),
-      budget: String(BigInt(whole) * 1_000_000n + BigInt(decimal.padEnd(6, "0"))),
-      capacity: fields.get("capacity"), minimum: fields.get("minimum"),
-      closesAt: market.tip.time + Number(fields.get("enrollment")) * 60_000,
-      duration: Number(fields.get("duration")) * 60_000,
-    });
-  }
-
-  return <div className="shell">
-    <aside className="sidebar">
-      <a href="/" className="brand" aria-label="DEPOT home"><span className="mark" aria-hidden><i /><i /><i /></span>DEPOT</a>
-      <nav aria-label="DEPOT workspace">
-        {nav.map(({ name, icon: Icon }) => <button key={name} className={page === name ? "nav active" : "nav"}
-          aria-current={page === name ? "page" : undefined} onClick={() => navigate(name)}>
-          <Icon size={17} /><span>{name}</span>
-        </button>)}
-      </nav>
-      <div className="side-foot">
-        <a href="https://github.com/greyw0rks/depot#readme" target="_blank" rel="noreferrer">Project guide <ArrowUpRight size={13} /></a>
-      </div>
-    </aside>
-
-    <main>
-      <header className="topbar">
-        <div className="top-label environment"><i /> Cardano Preprod</div>
-        <div className="top-actions">
-          <button className="icon-button" onClick={() => void refresh(true)} aria-label="Refresh Preprod data" title="Refresh Preprod data" disabled={loading}><RotateCw size={17} /></button>
-          <div className="wallet-area">
-            <button className="button neutral" aria-expanded={walletMenu} onClick={() => {
-              setWallets(installedWallets());
-              setWalletMenu(!walletMenu);
-            }}><Wallet size={17} />{account ? abbreviated(account.address, 11) : "Connect wallet"}</button>
-            {walletMenu && <section className="wallet-menu" aria-label="Wallet connection">
-              <div className="wallet-menu-title"><strong>{account ? account.name : "Choose a wallet"}</strong>
-                <button className="icon-button" aria-label="Close wallet menu" onClick={() => setWalletMenu(false)}><X size={16} /></button>
-              </div>
-              {account ? <button className="button neutral" onClick={() => { setAccount(undefined); setWalletMenu(false); }}>Disconnect</button> :
-                wallets.length ? wallets.map(([id, extension]) =>
-                  <button key={id} className="button neutral" onClick={() => void connect(extension.name ?? id, extension)}>
-                    {extension.name ?? id}<ArrowRight size={15} />
-                  </button>) : <p>Install a CIP-30 wallet such as Lace or Eternl and select Preprod in the extension.</p>}
-            </section>}
+    <main id="main" className="landing-width">
+      <section className="landing-hero" aria-labelledby="hero-title">
+        <div className="landing-hero-copy">
+          <p className="landing-eyebrow"><span aria-hidden /> The liquidity operating system</p>
+          <h1 id="hero-title">Liquidity.<br /><span className="landing-hero-accent">On your terms.</span></h1>
+          <div className="landing-hero-details">
+            <p>Acquire, commit, and manage liquidity through transparent financial agreements on Cardano.</p>
+            <div className="landing-actions">
+              <Link className="landing-button landing-primary" href="/app">Launch DEPOT <ArrowUpRight size={17} aria-hidden /></Link>
+              <a className="landing-button landing-outline" href="#market">Explore markets <ArrowRight size={17} aria-hidden /></a>
+            </div>
           </div>
-        </div>
-      </header>
-      <div className="content">
-        <div className="page-title">
-          <div><h1>{page === "Market" ? "Liquidity marketplace" : page}</h1><p>{subtitles[page]}</p></div>
-          {page === "Market" && <button className="button primary" onClick={() => navigate("Issuer desk")}><Plus size={18} />Create campaign</button>}
+          <ul className="landing-proof" aria-label="Protocol capabilities">
+            <li><ShieldCheck size={18} aria-hidden /> Owner-controlled redemption</li>
+            <li><CircleCheck size={18} aria-hidden /> On-chain settlement</li>
+          </ul>
         </div>
 
-        {pending && <div className="callout" role="status"><Clock3 size={17} />{pending}</div>}
-        {notice && <div className={notice.error ? "callout error" : "callout"} role={notice.error ? "alert" : "status"}>
-          {!notice.error && <CircleCheck size={17} />}<span>{notice.text}</span>{notice.hash && <TxLink tx={notice.hash} />}
-          <button className="icon-button" aria-label="Dismiss update" onClick={() => setNotice(undefined)}><X size={16} /></button>
-        </div>}
-        {loadError && <div className="callout error" role="alert"><span>Preprod could not be refreshed. {loadError}</span>
-          <button className="button neutral" onClick={() => void refresh(true)}>Retry</button>
-        </div>}
-        {!market && loading && <section className="skeleton" aria-busy="true" aria-label="Loading Cardano Preprod" />}
+        <ProductPreview />
+      </section>
 
-        {page === "Market" && market && <>
-          <section className="pool-bar" aria-label="Supported pool">
-            <div className="pool-symbol" aria-hidden><span>₳</span><span>MIN</span></div>
-            <div><h2>{market.pool.pair}</h2><p>{market.pool.dex} <span className="separator">·</span> <span className="positive">Verified pool</span></p></div>
-            <dl className="pool-stats">
-              <div><dt>Open campaigns</dt><dd>{open.length}</dd></div>
-              <div><dt>LP units locked</dt><dd>{format.format(poolUnits)}</dd></div>
-              <div><dt>Positions</dt><dd>{market.positions.length}</dd></div>
-            </dl>
-            <OpenOutput refData={market.pool.ref} />
-          </section>
-          <div className="section-title"><h2>Funded campaigns</h2></div>
-          {open.length === 0 ? <div className="empty">
-            <Boxes size={23} aria-hidden /><div><h3>No campaigns are open</h3><p>Fund a reward budget for this pool to start accepting LP commitments.</p></div>
-            <button className="button text" onClick={() => navigate("Issuer desk")}>Create the first campaign <ArrowRight size={17} /></button>
-          </div> : <div className="table-wrap"><table>
-            <thead><tr><th>Campaign</th><th>Reward remaining</th><th>LP capacity left</th><th>Lock period</th><th><span className="sr">Action</span></th></tr></thead>
-            <tbody>{open.map((campaign) => <tr key={campaign.id}>
-              <td><strong>{market.pool.pair}</strong><small className="mono">{abbreviated(campaign.id)}</small></td>
-              <td>{reward(campaign.availableReward, campaign.rewardUnit, market)}</td>
-              <td>{format.format(BigInt(campaign.availableUnits))} LP</td><td>{timeLabel(campaign.duration)}</td>
-              <td><button className="button neutral" onClick={() => { setSelected(campaign.id); setUnits(campaign.minimum); }}>View terms <ArrowRight size={15} /></button></td>
-            </tr>)}</tbody>
-          </table></div>}
-          {active && <CommitPanel campaign={active} market={market} units={units} setUnits={setUnits} busy={Boolean(pending)}
-            close={() => setSelected(undefined)} submit={() => void transact("commit", { id: active.id, units })} />}
-          <section className="verified">
-            <div><h2>Verify DEPOT on-chain</h2><p>Campaign budgets and LP positions are held by the same Preprod validator.</p></div>
-            <div className="verified-links">
-              <a href={explorer + "/address/" + market.addresses.script} target="_blank" rel="noreferrer" className="explorer-link">Script address <ArrowUpRight size={14} /></a>
-              {market.addresses.reference ? <OpenOutput refData={market.addresses.reference} /> : <span>Reference publication pending</span>}
-            </div>
-          </section>
-        </>}
-
-        {page === "Issuer desk" && market && <>
-          <form onSubmit={fund} className="surface fund-form">
-            <div className="section-title"><div><h2>Fund a campaign</h2><p>LP eligibility is fixed to the verified {market.pool.pair} pool.</p></div></div>
-            <div className="fields">
-              <label>Reward asset<select name="rewardUnit"><option value="lovelace">ADA</option><option value={market.rewards.USDC}>tUSDC</option></select></label>
-              <label>Gross reward budget<input name="budget" placeholder="300" type="text" inputMode="decimal" required /></label>
-              <label>LP capacity<input name="capacity" placeholder="1000000" type="number" min="1" step="1" required /></label>
-              <label>Minimum LP per commitment<input name="minimum" placeholder="50000" type="number" min="1" step="1" required /></label>
-              <label>Enrollment window (minutes)<input name="enrollment" type="number" min="2" defaultValue="20" step="1" required /></label>
-              <label>Commitment duration (minutes)<input name="duration" type="number" min="1" defaultValue="15" step="1" required /></label>
-            </div>
-            <div className="form-foot"><p>Rewards are reserved at the published rate. The issuer recovers the remaining budget and the 4 ADA deposit when enrollment closes.</p>
-              <button className="button primary" disabled={Boolean(pending)} type="submit">Review funding <ArrowRight size={16} /></button></div>
-          </form>
-          <div className="section-title"><h2>Your campaigns</h2></div>
-          {issued.length ? <div className="table-wrap"><table><thead><tr><th>Campaign</th><th>Unused rewards</th><th>Enrollment closes</th><th><span className="sr">Action</span></th></tr></thead>
-            <tbody>{issued.map((campaign) => <tr key={campaign.id}>
-              <td><OpenOutput refData={campaign.ref} /></td><td>{reward(campaign.availableReward, campaign.rewardUnit, market)}</td>
-              <td>{dateLabel(campaign.closesAt)}</td>
-              <td><button className="button neutral" disabled={Boolean(pending) || market.tip.time < campaign.closesAt}
-                onClick={() => void transact("refund", { id: campaign.id })}>Refund</button></td>
-            </tr>)}</tbody></table></div> : <div className="empty"><Landmark size={23} /><div><h3>{account ? "No funded campaigns from this wallet" : "Connect to see your campaigns"}</h3><p>Campaigns created by the connected wallet appear here.</p></div></div>}
-        </>}
-
-        {page === "Positions" && market && (owned.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Position</th><th>Locked units</th><th>Claimable</th><th>Maturity</th><th><span className="sr">Action</span></th></tr></thead>
-          <tbody>{owned.map((position) => <PositionRow key={position.id} position={position} market={market}
-            busy={Boolean(pending)} transact={(action) => void transact(action, { id: position.id })} />)}</tbody>
-        </table></div> : <div className="empty"><Layers3 size={23} /><div><h3>{account ? "No active positions" : "Connect to see your positions"}</h3>
-          <p>{account ? "Choose a funded campaign and lock an eligible LP position." : "Your commitments are indexed by the wallet that owns them."}</p></div>
-          <button className="button text" onClick={() => navigate("Market")}>See campaigns <ArrowRight size={16} /></button>
-        </div>)}
-
-        {page === "Activity" && (history.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Action</th><th>Transaction</th><th>Status</th></tr></thead>
-          <tbody>{history.map(({ tx, label }) => <tr key={tx}><td>{label}</td><td><TxLink tx={tx} /></td>
-            <td><span className="tag">{market?.history.includes(tx) ? "On-chain" : "Submitted"}</span></td></tr>)}</tbody>
-        </table></div> : <div className="empty"><History size={23} /><div><h3>No transactions yet</h3><p>Fund a campaign or commit LP units to create a record on Preprod.</p></div></div>)}
+      <div className="landing-integrations" aria-label="Live infrastructure">
+        <span>Live infrastructure</span>
+        <strong>Cardano Preprod</strong><strong>Minswap V2</strong><strong>Aiken</strong>
       </div>
-      <footer className="footer">{market ? <span>Preprod slot <span className="mono">{format.format(market.tip.slot)}</span></span> : <span>Cardano Preprod</span>}
-        <span>Greylabs · Cardano DevX Hackathon</span></footer>
+
+      <section className="landing-section" id="how" aria-labelledby="how-title">
+        <div className="landing-section-heading"><p className="landing-eyebrow"><span aria-hidden /> How DEPOT works</p>
+          <h2 id="how-title">A defined term. A funded reward.</h2>
+          <p>Issuers buy a commitment they can measure. Providers know what they’ll earn and when they can redeem.</p></div>
+        <div className="landing-stages">
+          {stages.map(({ icon: Icon, title, detail, link, action }) => <article className="landing-stage" key={title}>
+            <span className="landing-stage-icon"><Icon size={24} aria-hidden /></span>
+            <h3>{title}</h3><p>{detail}</p>
+            <Link href={link} className="landing-inline">{action} <ArrowUpRight size={16} aria-hidden /></Link>
+          </article>)}
+        </div>
+      </section>
+
+      <section className="landing-section landing-market" id="market" aria-labelledby="market-title">
+        <div className="landing-section-heading"><p className="landing-eyebrow"><span aria-hidden /> Marketplace</p>
+          <h2 id="market-title">Find a funded opportunity.</h2><p>Explore open campaigns on Cardano Preprod or verify a completed settlement.</p></div>
+        <LiveMarket />
+      </section>
+
+      <section className="landing-roles" id="solutions" aria-label="Issuer and provider workspaces">
+        <article><p className="landing-eyebrow"><span aria-hidden /> For issuers</p><h2>Buy liquidity with confidence.</h2>
+          <p>Set your budget, duration, and LP capacity. Follow what was committed, paid, and refunded in the campaign report.</p>
+          <Link className="landing-inline" href="/app?view=issuer">Become an Issuer <ArrowUpRight size={16} aria-hidden /></Link></article>
+        <article><p className="landing-eyebrow"><span aria-hidden /> For providers</p><h2>Put your liquidity to work.</h2>
+          <p>Acquire eligible LP tokens, see your payout and costs before signing, and track when your positions unlock.</p>
+          <Link className="landing-inline" href="/app?view=positions">Open positions <ArrowUpRight size={16} aria-hidden /></Link></article>
+      </section>
+
+      <section className="landing-section" id="products" aria-labelledby="products-title">
+        <div className="landing-section-heading"><h2 id="products-title">From budget to settlement.</h2></div>
+        <ProductShowcase />
+      </section>
+
+      <section className="landing-section landing-pricing" id="pricing" aria-labelledby="pricing-title">
+        <div className="landing-section-heading"><h2 id="pricing-title">Pay as rewards settle.</h2>
+          <p>DEPOT collects 3% of distributed campaign rewards. Estimate the fee for a planned payout.</p></div>
+        <PricingCalculator />
+      </section>
+
+      <section className="landing-section landing-security" id="security" aria-labelledby="security-title">
+        <div className="landing-section-heading"><p className="landing-eyebrow"><span aria-hidden /> Contract safeguards</p>
+          <h2 id="security-title">See what the contract enforces.</h2><p>Aiken validators check the eligible asset, reserve funded rewards, and enforce maturity on Cardano.</p></div>
+        <div className="landing-security-list">
+          <div><ShieldCheck size={24} aria-hidden /><h3>Verified LP identity</h3><p>Commitments accept the exact native asset of the approved Minswap pool.</p></div>
+          <div><Clock3 size={24} aria-hidden /><h3>Funded reward reserves</h3><p>Your allocation is reserved when you commit, then vests over the agreed term.</p></div>
+          <div><LockKeyhole size={24} aria-hidden /><h3>Owner-controlled redemption</h3><p>The recorded owner can recover the LP principal at maturity.</p></div>
+        </div>
+      </section>
+
+      <section className="landing-section landing-faq" id="faq" aria-labelledby="faq-title">
+        <div className="landing-section-heading"><p className="landing-eyebrow"><span aria-hidden /> FAQ</p><h2 id="faq-title">Before you commit.</h2></div>
+        <div>{questions.map(({ q, a }) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
+      </section>
+
+      <section className="landing-cta" aria-labelledby="cta-title">
+        <div><p className="landing-eyebrow"><span aria-hidden /> DEPOT on Preprod</p><h2 id="cta-title">Build a deeper market.</h2></div>
+        <Link className="landing-button landing-primary" href="/app">Open DEPOT <ArrowRight size={18} aria-hidden /></Link>
+      </section>
     </main>
+
+    <footer className="landing-footer landing-width">
+      <SiteBrand />
+      <p>Capital meets opportunity.</p>
+      <div><Link href={report}>Campaign report</Link><a href={docs} target="_blank" rel="noreferrer">Documentation <ArrowUpRight size={14} aria-hidden /></a></div>
+    </footer>
   </div>;
-}
-
-function CommitPanel({ campaign, market, units, setUnits, busy, close, submit }: {
-  campaign: CampaignView; market: MarketView; units: string; setUnits: (units: string) => void;
-  busy: boolean; close: () => void; submit: () => void;
-}) {
-  const quantity = /^\d{1,20}$/.test(units) ? BigInt(units) : 0n;
-  const gross = BigInt(campaign.budget) * quantity / BigInt(campaign.capacity);
-  const valid = quantity >= BigInt(campaign.minimum) && quantity <= BigInt(campaign.availableUnits) && gross > 0n;
-  return <form className="surface terms-form" onSubmit={(event) => { event.preventDefault(); if (valid) submit(); }}>
-    <div className="section-title"><div><h2>Commit to {market.pool.pair}</h2><p>Enrollment closes {dateLabel(campaign.closesAt)}.</p></div>
-      <button type="button" className="icon-button" aria-label="Close commitment terms" onClick={close}><X size={16} /></button></div>
-    <label>LP units<input inputMode="numeric" type="text" value={units} onChange={(event) => setUnits(event.target.value)} required /></label>
-    <dl className="terms-summary"><div><dt>Lock period</dt><dd>{timeLabel(campaign.duration)}</dd></div><div><dt>Gross reward reserved</dt><dd>{reward(gross, campaign.rewardUnit, market)}</dd></div>
-      <div><dt>Net reward at maturity</dt><dd>{reward(gross - gross * 3n / 100n, campaign.rewardUnit, market)}</dd></div></dl>
-    <div className="form-foot"><p>There is a 3% fee on rewards. You get your LP units and the 4 ADA deposit back at maturity. Settlement outputs also require minimum ADA.</p>
-      <button className="button primary" type="submit" disabled={busy || !valid}>Review commitment <ArrowRight size={16} /></button></div>
-  </form>;
-}
-
-function PositionRow({ position, market, busy, transact }: {
-  position: PositionView; market: MarketView; busy: boolean; transact: (action: "claim" | "redeem") => void;
-}) {
-  const duration = position.maturesAt - position.startsAt;
-  const elapsed = Math.min(duration, Math.max(0, market.tip.time - position.startsAt));
-  const vested = BigInt(position.gross) * BigInt(elapsed) / BigInt(duration);
-  const claimed = BigInt(position.claimed);
-  const netDue = vested > claimed ? vested - claimed - (vested * 3n / 100n - claimed * 3n / 100n) : 0n;
-  const mature = market.tip.time >= position.maturesAt;
-  return <tr><td><strong>{market.pool.pair}</strong><small><OpenOutput refData={position.ref} /></small></td>
-    <td>{format.format(BigInt(position.units))} LP</td><td>{reward(netDue, position.rewardUnit, market)}</td>
-    <td>{dateLabel(position.maturesAt)}<small>{mature ? "Matured" : market.tip.time < position.startsAt ? "Reserved" : "Vesting"}</small></td>
-    <td><button className="button neutral" disabled={busy || (!mature && vested <= claimed)}
-      onClick={() => transact(mature ? "redeem" : "claim")}>{mature ? "Redeem" : "Claim"}</button></td></tr>;
 }

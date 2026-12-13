@@ -53,7 +53,24 @@ export async function localNetwork(provider: YaciProvider) {
   });
 }
 
+export function redactProviderCredentials(message: string) {
+  const credentials = [process.env.DEMETER_BLOCKFROST_API_KEY, process.env.BLOCKFROST_PROJECT_ID];
+  for (const credential of credentials) {
+    const key = credential?.trim();
+    if (key) message = message.replaceAll(key, "[redacted]").replaceAll(key.toLowerCase(), "[redacted]");
+  }
+  return message;
+}
+
 export function nodePreprodProvider() {
+  const demeterKey = process.env.DEMETER_BLOCKFROST_API_KEY?.trim();
+  if (demeterKey) {
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(demeterKey)) {
+      throw new Error("Enter a valid Demeter Blockfrost port key.");
+    }
+    // Mesh's custom-URL constructor has no auth header option. Demeter accepts the port key as a DNS label.
+    return new BlockfrostProvider(`https://${demeterKey}.cardano-preprod.blockfrost-m1.demeter.run/api/v0`);
+  }
   const key = process.env.BLOCKFROST_PROJECT_ID?.trim();
   if (key && !key.startsWith("preprod")) throw new Error("Use a Cardano Preprod Blockfrost project ID.");
   return key

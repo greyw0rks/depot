@@ -1,6 +1,7 @@
 import { deserializeAddress, mint, output, resolveNativeScriptHash, TxBuilder, YaciProvider, type BuiltTx } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 import { Depot } from "./contract.js";
+import { IssuerRegistry, readIssuerRegistry, type IssuerRoster } from "./issuer-registry.js";
 import { cumulativeFee, type Live, type Position } from "./data.js";
 import { localNetwork, testWallet } from "./node.js";
 
@@ -27,7 +28,7 @@ describe.skipIf(!indexer)("DEPOT lifecycle on Yaci", () => {
     const [issuerAddress, addressA, addressB, feeReceiver] = await Promise.all([
       issuer.getChangeAddress(), providerA.getChangeAddress(), providerB.getChangeAddress(), treasury.getChangeAddress(),
     ]);
-    for (const address of [issuerAddress, addressA, addressB]) {
+    for (const address of [issuerAddress, addressA, addressB, feeReceiver]) {
       for (const ada of ["10", "500"]) {
         let submitted = false;
         const lovelace = (BigInt(ada) * 1_000_000n).toString();
@@ -71,7 +72,19 @@ describe.skipIf(!indexer)("DEPOT lifecycle on Yaci", () => {
       output({ address: addressB, value: { [lpUnit]: 60n } }),
     ], { payer: issuer }));
 
-    const depot = new Depot({ lpUnit, feeReceiver }, provider, { network, ttlSlots: 25 });
+    const adminOutputs = await provider.fetchAddressUTxOs(feeReceiver);
+    const seed = adminOutputs.find(utxo => utxo.output.amount.some(asset => asset.unit === "lovelace" && BigInt(asset.quantity) >= 500_000_000n))!.input;
+    const registry = new IssuerRegistry(deserializeAddress(feeReceiver).pubKeyHash, seed, provider, network);
+    const depot = new Depot({ lpUnit, feeReceiver, issuerRegistry: { policyId: registry.policyId, rewardUnit } },
+      provider, { network, ttlSlots: 25 });
+    const roster: IssuerRoster = { suspended: false, credentials: [{
+      organization: "11".repeat(32), issuer: deserializeAddress(issuerAddress).pubKeyHash,
+      level: 2, issuedAt: 0, expiresAt: (await depot.tip()).time + 600_000,
+      maxCapacity: 100n, maxBudget: 100_000_000n,
+    }] };
+    await submit(await registry.initialize(treasury, roster));
+    const activeRegistry = await readIssuerRegistry(provider, registry.policyId);
+    expect(activeRegistry.roster).toEqual(roster);
     const terms = {
       rewardUnit, budget: 100_000_000n, capacity: 100n, minimum: 10n,
       closesAt: (await depot.tip()).time + 130_000, duration: 75_000,
@@ -91,6 +104,11 @@ describe.skipIf(!indexer)("DEPOT lifecycle on Yaci", () => {
       return next.campaigns[0]?.availableUnits === 50n && next.positions.length === 2 ? next : undefined;
     }, "both positions");
     expect(market.campaigns[0].availableReward).toBe(50_000_000n);
+
+    await submit(await registry.update(treasury, activeRegistry.utxo, { suspended: false, credentials: [] }));
+    expect((await readIssuerRegistry(provider, registry.policyId)).roster.credentials).toEqual([]);
+    await expect(depot.fund(issuer, terms)).rejects.toThrow("active issuer credential");
+
     expect(market.positions.map((position) => position.gross).sort()).toEqual([20_000_000n, 30_000_000n]);
 
     const posA = market.positions.find((position) => position.owner === addressA)!;
@@ -98,7 +116,14 @@ describe.skipIf(!indexer)("DEPOT lifecycle on Yaci", () => {
     await expect(depot.redeem(providerA, posA)).rejects.toThrow("has not reached maturity");
     await waitFor(async () => (await depot.tip()).time >= posA.startsAt + 20_000 ? true : undefined,
       "partial vesting");
-    const claim = await submit(await depot.claim(providerA, posA));
+    const review = await depot.prepareSettlement(providerA, posA, false);
+    expect(review.rewardUnit).toBe(rewardUnit);
+    expect(review.protocolFee).toBe(cumulativeFee(review.gross));
+    expect(review.providerTopUp).toBe(2_000_000n);
+    expect(review.feeTopUp).toBe(2_000_000n);
+    expect(review.depositReturned).toBe(0n);
+    expect(review.tx.fee).toBeGreaterThan(0n);
+    const claim = await submit(review.tx);
     const updatedA = await waitFor(async () => {
       const next = (await depot.list()).positions.find((position) => position.id === posA.id);
       return next && next.claimed > 0n ? next : undefined;
