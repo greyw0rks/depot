@@ -7,7 +7,7 @@ import { ClipboardList, Clock3, Grid2X2, Landmark, Layers3, Search, X } from "lu
 export const workspaceViews = [
   { page: "Market", label: "Markets", detail: "Search and compare funded campaigns", icon: Grid2X2 },
   { page: "Positions", label: "Portfolio", detail: "Manage positions and claim rewards", icon: Layers3 },
-  { page: "Issuer desk", label: "Campaigns", detail: "Fund and track incentive programs", icon: Landmark },
+  { page: "Issuer desk", label: "Business", detail: "Apply for issuer access or manage campaigns", icon: Landmark },
   { page: "Campaign reports", label: "Reports", detail: "Inspect settlement and transaction receipts", icon: ClipboardList },
   { page: "Activity", label: "Activity", detail: "Follow transaction history", icon: Clock3 },
 ] as const;

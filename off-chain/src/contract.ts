@@ -1,9 +1,10 @@
 import {
   applyParamsToScript, deserializeAddress, guard, mConStr0, mConStr1, mConStr2, mConStr3,
-  mint, output, resolveScriptHash, serializePlutusScript, spend, TxBuilder, validity,
+  mint, output, referenceInput, resolveScriptHash, serializePlutusScript, spend, TxBuilder, validity,
   type BuiltTx, type IFetcher, type ISubmitter, type NetworkInput, type TxPart, type TxWallet, type UTxO,
 } from "@meshsdk/core";
-import { bundledBlueprint } from "./blueprint.generated.js";
+import { bundledBlueprint, legacyDepotCode } from "./blueprint.generated.js";
+import { readIssuerRegistry } from "./issuer-registry.js";
 import {
   ADA, DEPOSIT, addressData, assetData, cumulativeFee, decodeState, encodeState,
   escrowValue, makeValue, receiptData, refData, reservedReward, stateName, vestedReward,
@@ -15,16 +16,23 @@ export type Blueprint = {
   validators: { title: string; compiledCode: string; [key: string]: unknown }[];
   [key: string]: unknown;
 };
-export type DepotConfig = { lpUnit: string; feeReceiver: string };
+export type DepotConfig = {
+  lpUnit: string;
+  feeReceiver: string;
+  issuerRegistry?: { policyId: string; rewardUnit: string };
+};
 export type ChainProvider = IFetcher & ISubmitter;
 
 export function depotScript(config: DepotConfig) {
-  const code = bundledBlueprint?.validators.find((v) => v.title === "depot.depot.spend")?.compiledCode;
+  const code = config.issuerRegistry
+    ? bundledBlueprint?.validators.find(v => v.title === "depot.curated.spend")?.compiledCode
+    : legacyDepotCode;
   if (!code) throw new Error("Build the DEPOT blueprint with just build-on-chain first.");
   if (config.lpUnit === ADA) throw new Error("The eligible LP position must be a native asset.");
-  const applied = applyParamsToScript(code, [mConStr0([
-    assetData(config.lpUnit), addressData(config.feeReceiver),
-  ])]);
+  const base = mConStr0([assetData(config.lpUnit), addressData(config.feeReceiver)]);
+  const applied = applyParamsToScript(code, config.issuerRegistry
+    ? [base, config.issuerRegistry.policyId, assetData(config.issuerRegistry.rewardUnit)]
+    : [base]);
   const script = { code: applied, version: LANGUAGE_VERSION };
   return {
     script,
@@ -143,7 +151,28 @@ export class Depot {
     }
     if (!Number.isSafeInteger(input.duration) || input.duration < 1000 ||
       !Number.isSafeInteger(input.closesAt)) throw new Error("Enter a valid term and enrollment deadline.");
-    const { part, upper } = this.window(await this.tip());
+    const tip = await this.tip();
+    const { part, upper } = this.window(tip);
+    const authority = this.config.issuerRegistry;
+    const approval: TxPart[] = [];
+    if (authority) {
+      const { roster, utxo } = await readIssuerRegistry(this.provider, authority.policyId);
+      const credential = roster.credentials.find(entry => entry.issuer === issuerKey);
+      if (roster.suspended || !credential || credential.issuedAt > tip.time || credential.expiresAt < upper) {
+        throw new Error("An active issuer credential is required to fund a campaign.");
+      }
+      if (input.capacity > credential.maxCapacity || input.budget > credential.maxBudget) {
+        throw new Error("Campaign capacity or budget exceeds this issuer credential’s limit.");
+      }
+      const maxTerm = 30 * 86_400_000;
+      if (input.duration > maxTerm || input.closesAt > upper + maxTerm) {
+        throw new Error("Enrollment and lock periods may be at most 30 days.");
+      }
+      if (input.rewardUnit !== ADA && input.rewardUnit !== authority.rewardUnit) {
+        throw new Error("This campaign reward asset is not approved.");
+      }
+      approval.push(referenceInput({ utxo: utxo.input }));
+    }
     if (input.closesAt <= upper) throw new Error("The enrollment deadline must allow time for wallet signing.");
     const id = stateName("00", seed);
     const campaign: Campaign = {
@@ -151,7 +180,7 @@ export class Depot {
     };
     return this.builder.build([
       spend.pubKey({ utxo: seed, label: "campaign seed" }),
-      guard.pubKey({ address: issuer }), part,
+      guard.pubKey({ address: issuer }), part, ...approval,
       mint.plutus({ script: this.deployment.script, redeemer: { data: mConStr0([refData(seed)]) }, assets: { [id]: 1n } }),
       this.stateOutput(campaign),
     ], { payer: wallet });

@@ -11,6 +11,7 @@ use cardano/transaction.{
 }
 use contracts_library/authorization
 use contracts_library/vesting/linear
+use depot/permissions
 use depot/types.{
   Action, Asset, Burn, Campaign, CampaignDatum, CampaignTerms, Claim, Commit,
   Config, Issue, IssuerRefund, Open, Position, PositionDatum, ProtocolFee,
@@ -251,36 +252,131 @@ fn settle(
   ) && paid(tx, source, ProtocolFee, config.fee_receiver, protocol_fee)
 }
 
-validator depot(config: Config) {
-  mint(redeemer: Issue, policy: PolicyId, tx: Transaction) {
-    when redeemer is {
-      Open(source) -> open_campaign(config, policy, source, tx)
-      Reserve(source) -> {
-        // The matching spend handler verifies the complete state transition.
-        expect [input] = own_inputs(tx, policy)
-        input.output_reference == source && only_policy_change(
-          tx,
-          policy,
-          token_name(#"01", source),
-          1,
-        )
+fn mint_state(
+  config: Config,
+  redeemer: Issue,
+  policy: PolicyId,
+  tx: Transaction,
+) {
+  when redeemer is {
+    Open(source) -> open_campaign(config, policy, source, tx)
+    Reserve(source) -> {
+      // The matching spend handler verifies the complete state transition.
+      expect [input] = own_inputs(tx, policy)
+      input.output_reference == source && only_policy_change(
+        tx,
+        policy,
+        token_name(#"01", source),
+        1,
+      )
+    }
+    Burn(source) -> {
+      expect [input] = own_inputs(tx, policy)
+      expect InlineDatum(data) = input.output.datum
+      expect state: State = data
+      let id = when state is {
+        Campaign(campaign) -> campaign.id
+        Position(position) -> position.id
       }
-      Burn(source) -> {
-        expect [input] = own_inputs(tx, policy)
-        expect InlineDatum(data) = input.output.datum
-        expect state: State = data
-        let id = when state is {
-          Campaign(campaign) -> campaign.id
-          Position(position) -> position.id
-        }
-        input.output_reference == source && only_policy_change(
-          tx,
-          policy,
-          id,
-          -1,
-        )
+      input.output_reference == source && only_policy_change(tx, policy, id, -1)
+    }
+  }
+}
+
+fn spend_state(
+  config: Config,
+  datum: Option<State>,
+  action: Action,
+  source: OutputReference,
+  tx: Transaction,
+) {
+  expect Some(state) = datum
+  expect Some(input) = transaction.find_input(tx.inputs, source)
+  expect Script(policy) = input.output.address.payment_credential
+  expect input.output.address == from_script(policy)
+  expect [own] = own_inputs(tx, policy)
+  expect own.output_reference == source
+  let data: Data = state
+  expect input.output.datum == InlineDatum(data)
+  let (lower, upper) = bounds(tx)
+  when state is {
+    Campaign(campaign) -> {
+      expect input.output.value == campaign_value(campaign, policy)
+      when action is {
+        Commit { owner, units } ->
+          commit_position(
+            config,
+            tx,
+            policy,
+            source,
+            campaign,
+            owner,
+            units,
+            upper,
+          )
+        Refund -> and {
+            lower >= campaign.terms.closes_at,
+            signed_by(campaign.terms.issuer, tx),
+            only_policy_change(tx, policy, campaign.id, -1),
+            paid(
+              tx,
+              source,
+              IssuerRefund,
+              campaign.terms.issuer,
+              assets.from_lovelace(deposit)
+                |> with_asset(campaign.terms.reward, campaign.available_reward),
+            ),
+          }
+        _ -> False
       }
     }
+    Position(position) -> {
+      expect input.output.value == position_value(position, policy, config.lp)
+      when action is {
+        Claim -> {
+          let vested = linear.vested_quantity(
+            position.gross,
+            position.starts_at,
+            position.matures_at,
+            lower,
+          )
+          let next = PositionDatum { ..position, claimed: vested }
+          and {
+            lower < position.matures_at,
+            vested > position.claimed,
+            dict.is_empty(assets.tokens(tx.mint, policy)),
+            continues(
+              tx,
+              policy,
+              position.id,
+              Position(next),
+              position_value(next, policy, config.lp),
+            ),
+            settle(config, tx, source, position, vested, assets.zero),
+          }
+        }
+        Redeem -> and {
+            lower >= position.matures_at,
+            only_policy_change(tx, policy, position.id, -1),
+            settle(
+              config,
+              tx,
+              source,
+              position,
+              position.gross,
+              assets.from_lovelace(deposit)
+                |> with_asset(config.lp, position.units),
+            ),
+          }
+        _ -> False
+      }
+    }
+  }
+}
+
+validator depot(config: Config) {
+  mint(redeemer: Issue, policy: PolicyId, tx: Transaction) {
+    mint_state(config, redeemer, policy, tx)
   }
 
   spend(
@@ -289,91 +385,44 @@ validator depot(config: Config) {
     source: OutputReference,
     tx: Transaction,
   ) {
-    expect Some(state) = datum
-    expect Some(input) = transaction.find_input(tx.inputs, source)
-    expect Script(policy) = input.output.address.payment_credential
-    expect input.output.address == from_script(policy)
-    expect [own] = own_inputs(tx, policy)
-    expect own.output_reference == source
-    let data: Data = state
-    expect input.output.datum == InlineDatum(data)
-    let (lower, upper) = bounds(tx)
-    when state is {
-      Campaign(campaign) -> {
-        expect input.output.value == campaign_value(campaign, policy)
-        when action is {
-          Commit { owner, units } ->
-            commit_position(
-              config,
-              tx,
-              policy,
-              source,
-              campaign,
-              owner,
-              units,
-              upper,
-            )
-          Refund -> and {
-              lower >= campaign.terms.closes_at,
-              signed_by(campaign.terms.issuer, tx),
-              only_policy_change(tx, policy, campaign.id, -1),
-              paid(
-                tx,
-                source,
-                IssuerRefund,
-                campaign.terms.issuer,
-                assets.from_lovelace(deposit)
-                  |> with_asset(
-                      campaign.terms.reward,
-                      campaign.available_reward,
-                    ),
-              ),
-            }
-          _ -> False
-        }
+    spend_state(config, datum, action, source, tx)
+  }
+
+  else(_) {
+    fail
+  }
+}
+
+validator curated(
+  config: Config,
+  registry_policy: PolicyId,
+  approved_reward: Asset,
+) {
+  mint(redeemer: Issue, policy: PolicyId, tx: Transaction) {
+    let authorized = when redeemer is {
+      Open(source) -> {
+        let out = state_output(tx, policy, token_name(#"00", source))
+        expect InlineDatum(data) = out.datum
+        expect Campaign(campaign): State = data
+        permissions.permits(
+          registry_policy,
+          approved_reward,
+          campaign.terms,
+          tx,
+        )
       }
-      Position(position) -> {
-        expect input.output.value == position_value(position, policy, config.lp)
-        when action is {
-          Claim -> {
-            let vested = linear.vested_quantity(
-              position.gross,
-              position.starts_at,
-              position.matures_at,
-              lower,
-            )
-            let next = PositionDatum { ..position, claimed: vested }
-            and {
-              lower < position.matures_at,
-              vested > position.claimed,
-              dict.is_empty(assets.tokens(tx.mint, policy)),
-              continues(
-                tx,
-                policy,
-                position.id,
-                Position(next),
-                position_value(next, policy, config.lp),
-              ),
-              settle(config, tx, source, position, vested, assets.zero),
-            }
-          }
-          Redeem -> and {
-              lower >= position.matures_at,
-              only_policy_change(tx, policy, position.id, -1),
-              settle(
-                config,
-                tx,
-                source,
-                position,
-                position.gross,
-                assets.from_lovelace(deposit)
-                  |> with_asset(config.lp, position.units),
-              ),
-            }
-          _ -> False
-        }
-      }
+      _ -> True
     }
+    authorized && mint_state(config, redeemer, policy, tx)
+  }
+
+  spend(
+    datum: Option<State>,
+    action: Action,
+    source: OutputReference,
+    tx: Transaction,
+  ) {
+    spend_state(config, datum, action, source, tx)
   }
 
   else(_) {
@@ -751,6 +800,146 @@ test refunds_require_enrollment_to_close_and_pay_only_the_issuer() {
     Some(Campaign(campaign)),
     Refund,
     test_campaign_ref,
+    tx,
+  )
+}
+
+const test_registry =
+  #"88888888888888888888888888888888888888888888888888888888"
+
+fn credential() -> permissions.Credential {
+  permissions.Credential {
+    organization: test_seed.transaction_id,
+    issuer: test_issuer,
+    level: 2,
+    issued_at: 0,
+    expires_at: 10_000,
+    max_capacity: 100,
+    max_budget: 100_000_000,
+  }
+}
+
+fn with_registry(
+  policy: PolicyId,
+  suspended: Bool,
+  credentials: List<permissions.Credential>,
+) -> Transaction {
+  let datum: Data = permissions.Registry { suspended, credentials }
+  Transaction {
+    ..funding_tx(),
+    reference_inputs: [
+      Input {
+        output_reference: test_position_ref,
+        output: Output {
+          address: from_script(test_registry),
+          value: assets.from_asset(policy, permissions.marker, 1),
+          datum: InlineDatum(datum),
+          reference_script: None,
+        },
+      },
+    ],
+  }
+}
+
+fn curated_open(tx: Transaction) -> Bool {
+  curated.mint(
+    sample_config(),
+    test_registry,
+    test_reward,
+    Open(test_seed),
+    test_policy,
+    tx,
+  )
+}
+
+test curated_funding_requires_an_active_wallet_bound_credential() {
+  curated_open(with_registry(test_registry, False, [credential()]))
+}
+
+test curated_funding_rejects_no_registry() fail {
+  curated_open(funding_tx())
+}
+
+test curated_funding_rejects_a_counterfeit_registry_token() fail {
+  curated_open(with_registry(test_policy, False, [credential()]))
+}
+
+test curated_funding_rejects_another_organization_signer() fail {
+  curated_open(
+    with_registry(
+      test_registry,
+      False,
+      [permissions.Credential { ..credential(), issuer: test_provider }],
+    ),
+  )
+}
+
+test curated_funding_rejects_a_stolen_credential_without_the_payment_signature() fail {
+  let tx = with_registry(test_registry, False, [credential()])
+  curated_open(Transaction { ..tx, extra_signatories: [test_provider] })
+}
+
+test curated_funding_rejects_expired_credentials() fail {
+  curated_open(
+    with_registry(
+      test_registry,
+      False,
+      [permissions.Credential { ..credential(), expires_at: 999 }],
+    ),
+  )
+}
+
+test curated_funding_rejects_revoked_credentials() fail {
+  curated_open(with_registry(test_registry, False, []))
+}
+
+test curated_funding_rejects_while_suspended() fail {
+  curated_open(with_registry(test_registry, True, [credential()]))
+}
+
+test curated_funding_respects_issuer_limits() fail {
+  curated_open(
+    with_registry(
+      test_registry,
+      False,
+      [permissions.Credential { ..credential(), max_capacity: 99 }],
+    ),
+  )
+}
+
+test curated_claim_needs_no_issuer_credential() {
+  curated.spend(
+    sample_config(),
+    test_registry,
+    test_reward,
+    Some(Position(sample_position())),
+    Claim,
+    test_position_ref,
+    claim_tx(),
+  )
+}
+
+test curated_redemption_needs_no_issuer_credential() {
+  curated.spend(
+    sample_config(),
+    test_registry,
+    test_reward,
+    Some(Position(sample_position())),
+    Redeem,
+    test_position_ref,
+    redemption_tx(),
+  )
+}
+
+test registry_administrator_cannot_redeem_for_a_provider() fail {
+  let tx = Transaction { ..redemption_tx(), extra_signatories: [test_fee] }
+  curated.spend(
+    sample_config(),
+    test_registry,
+    test_reward,
+    Some(Position(sample_position())),
+    Redeem,
+    test_position_ref,
     tx,
   )
 }

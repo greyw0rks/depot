@@ -98,7 +98,7 @@ export function Marketplace({ markets, selected, busy, loading, unavailable, sel
         <h3>{unavailable ? "No open campaigns in the available markets" : "No campaigns are open"}</h3>
         <p>New campaigns appear here once the issuer funds an open enrollment window.</p>
       </div>
-      <button className="button text" disabled={busy} onClick={create}>Create a campaign <ArrowRight size={17} aria-hidden /></button>
+      <button className="button text" disabled={busy} onClick={create}>Become an Issuer <ArrowRight size={17} aria-hidden /></button>
     </div> : <>
       <div className="market-controls">
         <label className="market-search">Search<span><Search size={17} aria-hidden /><input type="search" value={search}

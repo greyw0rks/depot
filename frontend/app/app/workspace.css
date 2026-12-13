@@ -198,3 +198,8 @@
 @media (max-width: 730px) { .analytics-grid { grid-template-columns: minmax(0, 1fr); } }
 .position-asset { margin-bottom: 10px; font-size: 13px; }
 .position-asset code { overflow-wrap: anywhere; }
+
+#issuer-application summary { cursor: pointer; font-weight: 700; }
+#issuer-application form { margin-top: 14px; }
+#issuer-application .form-foot p { overflow-wrap: anywhere; }
+#issuer-application input[type="checkbox"] { width: auto; min-height: 0; }

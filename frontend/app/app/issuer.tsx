@@ -126,7 +126,7 @@ export function IssuerDashboard({ market, markets, addresses, reporting, reportE
             </div>
             {ids.size === 0 ? <div className="empty workspace-card"><Landmark size={23} aria-hidden /><div>
               <h3>{reporting ? "No funded campaigns from this wallet" : "No live campaigns from this wallet"}</h3>
-              <p>Use the funding form to start accepting LP commitments.</p></div></div>
+              <p>Funded campaigns for this wallet will appear here.</p></div></div>
               : rows.length === 0 ? <p role="status">No campaigns match your search.</p> :
               <div className={layout === "grid" ? "issuer-cards grid gap-2.5 md:grid-cols-2" : "issuer-cards issuer-list grid gap-2.5"}>
                 {rows.map(({ id, current, campaign, filled, status }) => <article className="issuer-card grid content-start gap-3" key={id}>

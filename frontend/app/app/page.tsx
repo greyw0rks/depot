@@ -13,6 +13,7 @@ import { ReviewPanel } from "./review";
 import { SiteHeader } from "../site-header";
 import { FinancialSummary } from "../financial-summary";
 import { AmbientScene } from "../ambient-scene";
+import { IssuerApplication } from "./issuer-application";
 import { workspaceViews, WorkspaceLauncher, type Page } from "./launcher";
 import { ThemePicker, useWorkspaceTheme } from "./theme";
 import { asAddress } from "../../lib/wallet-address";
@@ -24,6 +25,7 @@ type WalletApi = {
   getChangeAddress(): Promise<string>;
   getUsedAddresses(): Promise<string[]>;
   getUtxos(): Promise<string[] | null>;
+  signData?(address: string, payload: string): Promise<{ signature: string; key: string }>;
   signTx(tx: string, partialSign?: boolean): Promise<string>;
 };
 type Extension = { name?: string; enable(): Promise<WalletApi> };
@@ -105,6 +107,9 @@ export default function DepotApp() {
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [account, setAccount] = useState<Account>();
+  const [issuerAccess, setIssuerAccess] = useState<{
+    address: string; status: "approved" | "unverified" | "unavailable" | "suspended";
+  }>();
   const [walletMenu, setWalletMenu] = useState(false);
   const [wallets, setWallets] = useState<[string, Extension][]>([]);
   const [selected, setSelected] = useState<string>();
@@ -415,7 +420,7 @@ export default function DepotApp() {
 
   function fund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!market) return;
+    if (!market || !canFund) return;
     const fields = new FormData(event.currentTarget);
     const budget = decimalUnits(String(fields.get("budget")));
     if (budget === undefined) {
@@ -431,6 +436,23 @@ export default function DepotApp() {
     });
   }
 
+  const issuerAddress = account?.address;
+  useEffect(() => {
+    if (!issuerAddress || page !== "Issuer desk") return;
+    let current = true;
+    const refreshAccess = async () => {
+      const result = await request<{ status: NonNullable<typeof issuerAccess>["status"] }>(
+        "/api/issuer?address=" + encodeURIComponent(issuerAddress),
+      ).catch(() => ({ status: "unavailable" as const }));
+      if (current) setIssuerAccess({ address: issuerAddress, status: result.status });
+    };
+    void refreshAccess();
+    const timer = window.setInterval(() => void refreshAccess(), 30_000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [issuerAddress, page]);
+
+  const access = issuerAccess?.address === issuerAddress ? issuerAccess?.status : undefined;
+  const canFund = access === "approved";
   const editorial = page === "Market" || page === "Issuer desk";
 
   return <div className="shell editorial-workspace chromatic" data-theme={theme}>
@@ -475,7 +497,17 @@ export default function DepotApp() {
             {editorial && <p className="workspace-eyebrow">Cardano Preprod</p>}
             <h1>{page === "Market" ? "Discover liquidity opportunities" : workspaceViews.find(view => view.page === page)?.label}</h1><p>{subtitles[page]}</p>
           </div>
-          {page === "Issuer desk" && market && <a className="button primary" href="#fund-campaign"><Plus size={17} aria-hidden />Create campaign</a>}
+          {page === "Issuer desk" && market && (canFund
+            ? <a className="button primary" href="#fund-campaign"><Plus size={17} aria-hidden />Create campaign</a>
+            : account
+              ? <a className="button neutral" href="#issuer-application" onClick={() => {
+                document.querySelector<HTMLDetailsElement>("#issuer-application")?.setAttribute("open", "");
+              }}>Become an Issuer</a>
+              : <button type="button" className="button primary" onClick={() => {
+                setWallets(installedWallets());
+                setWalletMenu(true);
+                document.querySelector(".wallet-area button")?.scrollIntoView({ block: "nearest" });
+              }}>Become an Issuer</button>)}
         </div>
 
         {page !== "Positions" && markets.length > 0 && <div className="workspace-market-picker">
@@ -563,7 +595,17 @@ export default function DepotApp() {
           <IssuerDashboard market={market} markets={availableMarkets} addresses={account?.addresses} reporting={reporting}
             reportError={reportError} busy={transactionBusy} retry={() => void refreshReports()}
             reports={(id) => navigate("Campaign reports", id)} refund={(id) => void transact("refund", { id })} />
-          <form id="fund-campaign" onSubmit={fund} className="surface fund-form workspace-card">
+          {account && !canFund && <>
+            <p role="status">{access === "suspended" ? "New campaign funding is suspended." :
+              access === "unavailable" ? "New campaign funding is paused until the issuer registry is available." :
+              access === "unverified" ? "Issuer approval is required to fund a campaign." : "Checking issuer authorization…"}</p>
+            <IssuerApplication address={account.address} addressHex={async () => {
+              const addressHex = await account.api.getChangeAddress();
+              if (asAddress(addressHex) !== account.address) throw new Error("Reconnect the original treasury wallet.");
+              return addressHex;
+            }} signData={account.api.signData?.bind(account.api)} />
+          </>}
+          {canFund && <form id="fund-campaign" onSubmit={fund} className="surface fund-form workspace-card">
             <div className="section-title"><div><h2>Fund a campaign</h2><p>LP eligibility is fixed to the verified {market.pool.pair} pool.</p></div></div>
             <div className="fields">
               <label>Reward asset<select name="rewardUnit"><option value="lovelace">ADA</option><option value={market.rewards.USDC}>tUSDC</option></select></label>
@@ -575,7 +617,7 @@ export default function DepotApp() {
             </div>
             <div className="form-foot"><p>Rewards are reserved at the published rate. The issuer recovers the remaining budget and the {reward(market.terms.deposit, "lovelace", market)} deposit when enrollment closes.</p>
               <button className="button primary" disabled={transactionBusy} type="submit">Review funding <ArrowRight size={16} /></button></div>
-          </form>
+          </form>}
         </>}
 
         {page === "Positions" && <Portfolio markets={availableMarkets} histories={histories} balances={lpHoldings}

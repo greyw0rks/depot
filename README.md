@@ -8,6 +8,8 @@ DEPOT supports **ADA / MIN, ADA / HOSKY, and ADA / INDY on Minswap V2**, on Card
 
 Built by **Greylabs** for the Cardano DevX Hackathon. Team member **Greyw0rks**.
 
+
+Issuer funding on the product branch requires an on-chain credential. Existing Preprod campaigns, LP commitments, and settlements remain accessible. See the [issuer authorization and operations guide](spec/issuer-authorization.md).
 ## Try it on Preprod
 
 You’ll need Node.js 22+, Aiken v1.1.24, and Just. Run the frontend from the repository root.

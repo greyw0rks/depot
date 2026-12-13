@@ -119,14 +119,25 @@ export function summarizeCampaigns(txs: IndexedTx[], address: string, policy: st
 
 const cache = new Map<string, { expires: number; value: Promise<ReportingView> }>();
 export function readReports(marketId?: string | null) {
-  const { depot, pool } = chain(marketId);
+  const { depot, curated, pool } = chain(marketId);
   const cached = cache.get(pool.id);
   if (cached && cached.expires > Date.now()) return cached.value;
   const value = (async () => {
-    const { address, policyId } = depot.deployment;
-    const [tip, hashes] = await Promise.all([depot.tip(), addressTxHashes(address)]);
-    const transactions = await indexedTransactions(hashes);
-    return summarizeCampaigns(transactions.filter(tx => tx.absolute_slot <= tip.slot), address, policyId, tip.time, pool.pair, pool.id);
+    const tip = await depot.tip();
+    async function readDeployment({ address, policyId }: typeof depot.deployment) {
+      const transactions = await indexedTransactions(await addressTxHashes(address));
+      return summarizeCampaigns(transactions.filter(tx => tx.absolute_slot <= tip.slot), address, policyId, tip.time, pool.pair, pool.id);
+    }
+    const [legacy, authorized] = await Promise.all([
+      readDeployment(depot.deployment), curated ? readDeployment(curated.deployment) : undefined,
+    ]);
+    if (!authorized) return legacy;
+    return {
+      ...legacy,
+      campaigns: [...authorized.campaigns, ...legacy.campaigns],
+      positions: [...authorized.positions, ...legacy.positions],
+      activity: [...authorized.activity, ...legacy.activity].sort((a, b) => b.time - a.time),
+    };
   })();
   cache.set(pool.id, { expires: Date.now() + 20_000, value });
   void value.catch(() => { if (cache.get(pool.id)?.value === value) cache.delete(pool.id); });

@@ -1,5 +1,6 @@
-import { addWitnesses, resolveTxHash, toUtxo, type BuiltTx, type TxWallet } from "@meshsdk/core";
-import { buildMinswapDeposit, DEPOSIT, PREPROD_POOLS, MINSWAP_BATCHER_FEE, MINSWAP_ORDER_DEPOSIT } from "depot-off-chain";
+import { addWitnesses, core, resolveTxHash, toUtxo, type BuiltTx, type TxWallet } from "@meshsdk/core";
+import { buildMinswapDeposit, decodeState, DEPOSIT, depotScript, PREPROD_CONFIG, PREPROD_POOLS, MINSWAP_BATCHER_FEE, MINSWAP_ORDER_DEPOSIT } from "depot-off-chain";
+import { legacyCampaigns } from "../../../lib/legacy-campaigns";
 import { apiError, chain } from "../../../lib/server";
 import { reviewFundedCampaign, reviewNewPosition, reviewTransaction } from "../../../lib/transaction-review";
 import type { TransactionReview } from "../../../lib/view";
@@ -33,12 +34,30 @@ function quantity(value: unknown): bigint {
   return BigInt(value);
 }
 
+function checksLegacyPublication(tx: string) {
+  const { body } = core.deserializeTx(tx).toCore();
+  if (!body.mint?.size) return;
+  for (const pool of PREPROD_POOLS) {
+    const { policyId, address } = depotScript({ ...PREPROD_CONFIG, lpUnit: pool.lpUnit });
+    if (![...body.mint].some(([unit, amount]) => unit.startsWith(policyId) && amount > 0n)) continue;
+    for (const output of body.outputs) {
+      if (output.address !== address || !output.datum) continue;
+      const state = decodeState(core.PlutusData.fromCore(output.datum).toCbor());
+      if (state.kind === "campaign" && (!legacyCampaigns.has(state.id) || body.mint.get(core.AssetId(policyId + state.id)) === 1n)) {
+        throw new Error("New campaigns require the issuer registry. Only previously published campaigns use the legacy contract.");
+      }
+    }
+  }
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json() as RequestBody;
-    const { provider, depot, pool } = chain(body.market);
+    const { provider, depot, curated, pool } = chain(body.market);
+    if (body.action === "fund" && !curated) return apiError(new Error("New funding requires a configured issuer registry."), 403);
     if (body.action === "submit") {
       if (!hex(body.tx, 32768) || !hex(body.witnesses, 32768)) throw new Error("A signed Cardano transaction is required.");
+      checksLegacyPublication(body.tx);
       const signed = await addWitnesses(body.tx, body.witnesses);
       const hash = resolveTxHash(signed);
       try {
@@ -100,33 +119,39 @@ export async function POST(request: Request) {
       }, orderAddress);
     }
 
-    const { campaigns, positions } = await depot.list();
-    const campaign = campaigns.find((entry) => entry.id === body.id);
-    const position = positions.find((entry) => entry.id === body.id);
+    const authorized = body.action === "fund" ? undefined : await curated?.list();
+    const curatedCampaign = authorized?.campaigns.find(entry => entry.id === body.id);
+    const curatedPosition = authorized?.positions.find(entry => entry.id === body.id);
+    const legacy = !curatedCampaign && !curatedPosition && body.action !== "fund" ? await depot.list() : undefined;
+    const campaign = curatedCampaign ?? legacy?.campaigns.find(entry =>
+      entry.id === body.id && (body.action !== "commit" || legacyCampaigns.has(entry.id)));
+    const position = curatedPosition ?? legacy?.positions.find(entry => entry.id === body.id);
+    const contract = curatedCampaign || curatedPosition ? curated! : depot;
     switch (body.action) {
       case "fund": {
-        const tx = await depot.fund(payer, {
+        if (!curated) throw new Error("The issuer registry is unavailable.");
+        const tx = await curated.fund(payer, {
           rewardUnit: typeof body.rewardUnit === "string" ? body.rewardUnit : "",
           budget: quantity(body.budget), capacity: quantity(body.capacity), minimum: quantity(body.minimum),
           closesAt: Number(body.closesAt), duration: Number(body.duration),
         });
-        return preview(tx, { funding: reviewFundedCampaign(tx) });
+        return preview(tx, { funding: reviewFundedCampaign(tx) }, curated.deployment.address);
       }
       case "commit":
       case "refund":
         if (campaign) {
           const tx = body.action === "commit"
-            ? await depot.commit(payer, campaign, quantity(body.units))
-            : await depot.refund(payer, campaign);
-          return body.action === "commit" ? preview(tx, { commitment: reviewNewPosition(tx) }) : preview(tx, {
+            ? await contract.commit(payer, campaign, quantity(body.units))
+            : await contract.refund(payer, campaign);
+          return body.action === "commit" ? preview(tx, { commitment: reviewNewPosition(tx) }, contract.deployment.address) : preview(tx, {
             refund: { rewardUnit: campaign.rewardUnit, rewards: String(campaign.availableReward), depositReturned: String(DEPOSIT) },
-          });
+          }, contract.deployment.address);
         }
         break;
       case "claim":
       case "redeem":
         if (position) {
-          const { tx, rewardUnit, ...amounts } = await depot.prepareSettlement(payer, position, body.action === "redeem");
+          const { tx, rewardUnit, ...amounts } = await contract.prepareSettlement(payer, position, body.action === "redeem");
           return preview(tx, {
             settlement: {
               rewardUnit, gross: String(amounts.gross), protocolFee: String(amounts.protocolFee),
@@ -134,7 +159,7 @@ export async function POST(request: Request) {
               depositReturned: String(amounts.depositReturned),
             },
             position: { units: String(position.units), maturesAt: position.maturesAt },
-          });
+          }, contract.deployment.address);
         }
         break;
     }

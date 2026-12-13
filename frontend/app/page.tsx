@@ -12,7 +12,7 @@ const docs = "https://github.com/greyw0rks/depot#readme";
 const report = "/app?campaign=43ee5047614a7db94b60dcd508ce3985f98b34a379ad67423ab5322d52175a47";
 
 const stages = [
-  { icon: Wallet, title: "Fund a campaign", detail: "Choose an LP target, a reward budget, and the length of the commitment. The budget is escrowed on Cardano.", link: "/app?view=issuer", action: "Open issuer desk" },
+  { icon: Wallet, title: "Fund a campaign", detail: "Choose an LP target, a reward budget, and the length of the commitment. The budget is escrowed on Cardano.", link: "/app?view=issuer", action: "Become an Issuer" },
   { icon: Layers3, title: "Commit liquidity", detail: "Find a funded campaign and lock eligible Minswap LP units. DEPOT reserves your share of the rewards when you commit.", link: "/app", action: "Explore opportunities" },
   { icon: CircleCheck, title: "Settle rewards", detail: "Claim vested rewards as they accrue and recover your LP units at maturity. Every settlement has a public receipt.", link: report, action: "See a settled campaign" },
 ];
@@ -84,7 +84,7 @@ export default async function Home({ searchParams }: {
       <section className="landing-roles" id="solutions" aria-label="Issuer and provider workspaces">
         <article><p className="landing-eyebrow"><span aria-hidden /> For issuers</p><h2>Buy liquidity with confidence.</h2>
           <p>Set your budget, duration, and LP capacity. Follow what was committed, paid, and refunded in the campaign report.</p>
-          <Link className="landing-inline" href="/app?view=issuer">Open issuer desk <ArrowUpRight size={16} aria-hidden /></Link></article>
+          <Link className="landing-inline" href="/app?view=issuer">Become an Issuer <ArrowUpRight size={16} aria-hidden /></Link></article>
         <article><p className="landing-eyebrow"><span aria-hidden /> For providers</p><h2>Put your liquidity to work.</h2>
           <p>Acquire eligible LP tokens, see your payout and costs before signing, and track when your positions unlock.</p>
           <Link className="landing-inline" href="/app?view=positions">Open positions <ArrowUpRight size={16} aria-hidden /></Link></article>
