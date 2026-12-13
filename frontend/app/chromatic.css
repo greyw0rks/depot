@@ -161,7 +161,7 @@
 .chromatic .workspace-title > div > p { color: var(--muted); }
 .chromatic .workspace-title .workspace-eyebrow { color: var(--action); }
 .chromatic .workspace-eyebrow::before { background: var(--action); }
-.chromatic :is(.pool-bar, .opportunity-budget, .market-layout, .tag, .terms-summary > div, .report-metrics > div, .order-status) { background: var(--canvas); color: var(--ink); }
+.chromatic :is(.pool-bar, .opportunity-budget, .tag, .terms-summary > div, .report-metrics > div, .order-status) { background: var(--canvas); color: var(--ink); }
 .chromatic .pool-bar { background: var(--paper); }
 .chromatic .opportunity-card .workspace-actions .button:last-child { background: var(--pine); border-color: var(--pine); color: white; }
 .chromatic .opportunity-card .workspace-actions .button:last-child:hover:enabled { background: #344440; }
@@ -171,7 +171,6 @@
 .chromatic :is(.report-panel, .review-panel, .wallet-menu) { background: var(--solid); color: var(--ink); border-color: var(--line); }
 .chromatic .skeleton { background: var(--paper); }
 .chromatic .report-panel .financial-summary { margin-bottom: 16px; }
-.chromatic .market-controls { background: var(--paper); border-color: var(--line); }
 .chromatic .issuer-counts { margin-top: 9px; font-size: 13px; }
 .issuer-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 24%); gap: 10px; align-items: start; }
 .issuer-folder, .issuer-activity { background: var(--paper); padding: clamp(13px, 2vw, 24px); border-radius: 0 23px 23px 23px; }

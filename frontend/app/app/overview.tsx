@@ -65,7 +65,7 @@ export function Overview({ market, catalog, marketId, reporting, reportError, mo
             aria-pressed={panel === name} disabled={busy && panel !== name} onClick={() => setPanel(name)}>{name}</button>)}
           <button type="button" disabled={busy} onClick={reports}>Reports <ArrowUpRight size={14} aria-hidden /></button>
         </div>
-        <div className="overview-panel motion-panel market-dashboard-panel" hidden={panel !== "Campaigns"}>
+        <div className="overview-panel motion-panel" hidden={panel !== "Campaigns"}>
           {campaigns}
         </div>
         {(panel === "Positions" || panel === "Analytics") && <div className="overview-panel motion-panel" key={panel}>

@@ -196,14 +196,9 @@
 .overview-panel .acquire-panel { margin-top: 0; background: var(--solid); }
 .overview-panel .opportunity-card { background: var(--solid); }
 .overview-panel .opportunity-grid { grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr)); }
-.overview-panel .market-controls { position: static; }
 .overview-panel .overview-rail-item + .overview-rail-item { margin-top: 12px; }
 .overview-panel .overview-rail-item h3 { font-size: 14px; }
 .overview-panel .overview-rail-item p { font-size: 13px; margin-block: 4px; }
-@media (min-width: 840px) {
-  .overview-panel .market-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .overview-panel .market-controls > .workspace-actions { grid-column: 1 / -1; }
-}
 @media (max-width: 650px) {
   .overview-allocation[data-segments], .overview-allocation[data-segments][data-action] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -224,9 +219,6 @@
 .overview-panel .section-title { margin-top: 0; }
 
 .overview-rail-item .overview-activity-heading { justify-content: flex-start; gap: 12px; margin-bottom: 4px; }
-@media (min-width: 1150px) {
-  .market-dashboard-panel .market-controls { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); }
-}
 
 .portfolio-cards { grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr)); }
 .portfolio-cards .explorer-link { white-space: normal; overflow-wrap: anywhere; font-size: 11px; }
