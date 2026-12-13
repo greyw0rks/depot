@@ -142,8 +142,6 @@
 .offer-options { display: flex; gap: 5px; flex-wrap: wrap; margin: 16px 0 9px; }
 .offer-options button { min-height: 44px; border-radius: 99px; border: 1px solid var(--line); background: var(--paper); padding: 6px 12px; }
 .offer-options button[aria-pressed="true"] { background: var(--pine); color: white; }
-.comparison-value strong { font-size: clamp(30px, 4.5vw, 50px); letter-spacing: -.06em; color: var(--ink); font-weight: 520; }
-.comparison-value small { display: block; }
 .landing-pricing { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .pricing-calculator { display: grid; gap: 9px; }
 .pricing-calculator input { background: var(--solid); min-height: 44px; }
@@ -163,8 +161,8 @@
 .chromatic .workspace-eyebrow::before { background: var(--action); }
 .chromatic :is(.pool-bar, .opportunity-budget, .tag, .terms-summary > div, .report-metrics > div, .order-status) { background: var(--canvas); color: var(--ink); }
 .chromatic .pool-bar { background: var(--paper); }
-.chromatic .opportunity-card .workspace-actions .button:last-child { background: var(--pine); border-color: var(--pine); color: white; }
-.chromatic .opportunity-card .workspace-actions .button:last-child:hover:enabled { background: #344440; }
+.chromatic .opportunity-card > .button { background: var(--pine); border-color: var(--pine); color: white; }
+.chromatic .opportunity-card > .button:hover:enabled { background: #344440; }
 .chromatic .table-wrap tbody tr:nth-child(even), .chromatic .table-wrap tbody tr:focus-within { background: var(--canvas); }
 .chromatic :is(th, input:not([type="checkbox"]), select) { background: var(--solid); color: var(--ink); }
 .chromatic .button.primary:hover:enabled, .chromatic a.button.primary:hover { background: #344440; }

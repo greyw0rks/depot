@@ -94,8 +94,6 @@
 }
 .editorial-workspace :is(.terms-summary, .report-metrics) dd { font-variant-numeric: tabular-nums; }
 .editorial-workspace :is(.terms-form, .review-panel) :is(h2, .form-foot) { scroll-margin-top: 16px; }
-.workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.workspace-actions [aria-pressed="true"] { background: var(--mint); color: var(--action); border-color: #a7bea6; }
 
 .market-results { font-size: 13px; margin: 10px 0; }
 .opportunity-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
@@ -106,9 +104,9 @@
 .opportunity-top p, .opportunity-budget { font-size: 13px; }
 .opportunity-budget { padding: 12px 14px; border-radius: 12px; background: #edf4e9; }
 .opportunity-budget strong { display: block; color: var(--ink); font-size: 28px; line-height: 1.18; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
-.opportunity-card .workspace-actions .button:last-child { border-color: #b8cdb1; background: #e4f0de; }
-.opportunity-card .workspace-actions .button:last-child:hover:enabled { background: #d6e8cc; }
-.opportunity-card .workspace-actions .button[aria-expanded="true"]:last-child { background: #cfe3c7; }
+.opportunity-card > .button { border-color: #b8cdb1; background: #e4f0de; }
+.opportunity-card > .button:hover:enabled { background: #d6e8cc; }
+.opportunity-card > .button[aria-expanded="true"] { background: #cfe3c7; }
 .capacity { display: grid; gap: 5px; min-width: 135px; color: var(--muted); font-size: 13px; }
 .capacity > div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .capacity progress { width: 100%; height: 7px; border: 0; border-radius: 99px; overflow: hidden; background: #e1e9dc; accent-color: var(--action); }
@@ -117,12 +115,7 @@
 .capacity progress::-moz-progress-bar { background: #518365; border-radius: 99px; }
 .opportunity-terms { display: flex; flex-wrap: wrap; gap: 7px 16px; padding-block: 11px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 0; }
 .opportunity-terms dd { font-size: 14px; }
-.opportunity-card .workspace-actions { margin-top: auto; }
-.opportunity-card .workspace-actions .button:last-child { margin-left: auto; }
-.compare-choice { display: inline-flex; align-items: center; min-height: 44px; gap: 6px; padding-inline: 5px; }
-.compare-choice input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--action); }
-.comparison { margin-top: 13px; }
-.comparison .table-wrap { border-radius: 11px; }
+.opportunity-card > .button { align-self: flex-end; margin-top: auto; }
 .market-risk { margin-top: 14px; padding: 0 16px; }
 .market-risk summary { min-height: 44px; padding-block: 11px; font-weight: 680; cursor: pointer; }
 .market-risk p { padding-bottom: 13px; max-width: 77ch; }
@@ -143,7 +136,7 @@
   .editorial-workspace .page-title, .editorial-workspace .section-title { flex-wrap: wrap; }
   .editorial-workspace .pool-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .editorial-workspace .pool-stats div { padding-left: 8px; }
-  .opportunity-card .workspace-actions .button:last-child { margin-left: 0; }
+  .opportunity-card > .button { align-self: flex-start; }
 }
 
 .expense-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; margin: 0; }
