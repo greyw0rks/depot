@@ -13,7 +13,7 @@ const report = "/app?campaign=43ee5047614a7db94b60dcd508ce3985f98b34a379ad67423a
 
 const stages = [
   { icon: Wallet, title: "Fund a campaign", detail: "Choose an LP target, a reward budget, and the length of the commitment. The budget is escrowed on Cardano.", link: "/app?view=issuer", action: "Become an Issuer" },
-  { icon: Layers3, title: "Commit liquidity", detail: "Find a funded campaign and lock eligible Minswap LP units. DEPOT reserves your share of the rewards when you commit.", link: "/app", action: "Explore opportunities" },
+  { icon: Layers3, title: "Commit liquidity", detail: "Find a funded campaign and lock eligible Minswap LP units. DEPOT reserves your share of the rewards when you commit.", link: "/app?view=markets", action: "Explore opportunities" },
   { icon: CircleCheck, title: "Settle rewards", detail: "Claim vested rewards as they accrue and recover your LP units at maturity. Every settlement has a public receipt.", link: report, action: "See a settled campaign" },
 ];
 const questions = [

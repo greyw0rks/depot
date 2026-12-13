@@ -14,6 +14,7 @@ import { SiteHeader } from "../site-header";
 import { FinancialSummary } from "../financial-summary";
 import { AmbientScene } from "../ambient-scene";
 import { IssuerApplication } from "./issuer-application";
+import { Overview } from "./overview";
 import { workspaceViews, WorkspaceLauncher, type Page } from "./launcher";
 import { ThemePicker, useWorkspaceTheme } from "./theme";
 import { asAddress } from "../../lib/wallet-address";
@@ -33,6 +34,7 @@ type Account = { name: string; api: WalletApi; address: string; addresses: Set<s
 type Action = "fund" | "commit" | "claim" | "redeem" | "refund" | "acquire";
 
 const subtitles: Record<Page, string> = {
+  Overview: "",
   Market: "Explore funded campaigns and compare rewards, available capacity, and lock periods.",
   Positions: "Track your locked LP units, vested rewards, and maturity dates.",
   "Issuer desk": "Fund liquidity campaigns and track commitments, reward balances, and settlement.",
@@ -95,7 +97,7 @@ function OpenOutput({ refData }: { refData: Ref }) {
 
 export default function DepotApp() {
   const [theme, changeTheme] = useWorkspaceTheme();
-  const [page, setPage] = useState<Page>("Market");
+  const [page, setPage] = useState<Page>("Overview");
   const [marketId, setMarketId] = useState(defaultMarket);
   const currentMarket = useRef(defaultMarket);
   const [markets, setMarkets] = useState<MarketChoice[]>([]);
@@ -159,7 +161,7 @@ export default function DepotApp() {
   }, []);
 
   useEffect(() => {
-    if (page !== "Market" && page !== "Positions" && page !== "Issuer desk") return;
+    if (page !== "Overview" && page !== "Market" && page !== "Positions" && page !== "Issuer desk") return;
     void refreshCatalog();
     const timer = window.setInterval(() => { void refreshCatalog(); }, 35_000);
     return () => window.clearInterval(timer);
@@ -224,7 +226,7 @@ export default function DepotApp() {
       } else {
         setReportId("");
         const view = params.get("view");
-        setPage(view === "issuer" ? "Issuer desk" : view === "positions" ? "Positions" : view === "reports" ? "Campaign reports" : view === "activity" ? "Activity" : "Market");
+        setPage(view === "issuer" ? "Issuer desk" : view === "positions" ? "Positions" : view === "reports" ? "Campaign reports" : view === "activity" ? "Activity" : view === "markets" || opportunity ? "Market" : "Overview");
       }
     };
     restore();
@@ -232,7 +234,7 @@ export default function DepotApp() {
     return () => window.removeEventListener("popstate", restore);
   }, [selectMarket]);
 
-  const needReports = page === "Campaign reports" || page === "Activity" || (page === "Issuer desk" && Boolean(account));
+  const needReports = page === "Overview" || page === "Campaign reports" || page === "Activity" || (page === "Issuer desk" && Boolean(account));
   useEffect(() => {
     if (!needReports) return;
     void refreshReports();
@@ -303,7 +305,7 @@ export default function DepotApp() {
     else url.searchParams.delete("campaign");
     if (nextMarket === defaultMarket) url.searchParams.delete("market");
     else url.searchParams.set("market", nextMarket);
-    const view = next === "Issuer desk" ? "issuer" : next === "Positions" ? "positions" :
+    const view = next === "Market" && !opportunity ? "markets" : next === "Issuer desk" ? "issuer" : next === "Positions" ? "positions" :
       next === "Campaign reports" && !id ? "reports" : next === "Activity" ? "activity" : "";
     if (view) url.searchParams.set("view", view);
     else url.searchParams.delete("view");
@@ -455,7 +457,7 @@ export default function DepotApp() {
   const canFund = access === "approved";
   const editorial = page === "Market" || page === "Issuer desk";
 
-  return <div className="shell editorial-workspace chromatic" data-theme={theme}>
+  return <div className="shell editorial-workspace chromatic" data-theme={theme} data-view={page === "Overview" ? "overview" : undefined}>
     <a href="#workspace-content" className="workspace-skip">Skip to content</a>
     <div className="workspace-header-bar">
       <SiteHeader className="workspace-header" label="DEPOT workspace"
@@ -466,7 +468,7 @@ export default function DepotApp() {
           <WorkspaceLauncher disabled={Boolean(pending)} navigate={navigate} terminal={() => changeTheme("terminal")} />
           <button className="icon-button" onClick={() => {
             void refresh(true);
-            if (page === "Market" || page === "Positions" || page === "Issuer desk") void refreshCatalog();
+            if (page === "Overview" || page === "Market" || page === "Positions" || page === "Issuer desk") void refreshCatalog();
             if (page === "Positions") void refreshHistories();
             if (needReports) void refreshReports();
           }} aria-label="Refresh Preprod data" title="Refresh Preprod data" disabled={loading}><RotateCw size={17} /></button>
@@ -491,7 +493,7 @@ export default function DepotApp() {
 
     <main id="workspace-content" tabIndex={-1}>
       <div className="content">
-        <div className="page-title workspace-title motion-stage">
+        {page !== "Overview" && <div className="page-title workspace-title motion-stage">
           {theme !== "terminal" && <AmbientScene className="workspace-wave" />}
           <div className="motion-enter" key={page}>
             {editorial && <p className="workspace-eyebrow">Cardano Preprod</p>}
@@ -508,9 +510,9 @@ export default function DepotApp() {
                 setWalletMenu(true);
                 document.querySelector(".wallet-area button")?.scrollIntoView({ block: "nearest" });
               }}>Become an Issuer</button>)}
-        </div>
+        </div>}
 
-        {page !== "Positions" && markets.length > 0 && <div className="workspace-market-picker">
+        {page !== "Overview" && page !== "Positions" && markets.length > 0 && <div className="workspace-market-picker">
           <label htmlFor="preprod-market">Preprod market</label>
           <select id="preprod-market" value={marketId} disabled={transactionBusy} onChange={(event) => navigate(page, "", event.target.value)}>
             {markets.map(({ id, pair }) => <option key={id} value={id}>{pair}</option>)}
@@ -528,7 +530,13 @@ export default function DepotApp() {
         </div>}
         {prepared && market && <ReviewPanel action={prepared.action} title={actions[prepared.action]} review={prepared.review}
           market={market} busy={Boolean(pending)} cancel={() => setPrepared(undefined)} confirm={() => void confirmPrepared()} />}
-        {!market && loading && <section className="skeleton" aria-busy="true" aria-label="Loading Cardano Preprod" />}
+        {!market && loading && page !== "Overview" && <section className="skeleton" aria-busy="true" aria-label="Loading Cardano Preprod" />}
+
+        {page === "Overview" && <Overview market={market} catalog={availableMarkets} choices={markets} marketId={marketId}
+          reporting={reporting} reportError={Boolean(reportError)} catalogIncomplete={!catalog && !catalogError}
+          motion={theme !== "terminal"} busy={transactionBusy} choose={id => navigate("Overview", "", id)}
+          browse={() => navigate("Market")} portfolio={() => navigate("Positions")} activity={() => navigate("Activity")}
+          reports={() => navigate("Campaign reports")} select={(target, campaign) => navigate("Market", "", target.pool.id, campaign.id)} />}
 
         {page === "Market" && market && <>
           <section className="pool-bar workspace-card" aria-label="Supported pool">

@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, Clock3, Grid2X2, Landmark, Layers3, Search, X } from "lucide-react";
+import { ClipboardList, Clock3, Grid2X2, LayoutDashboard, Landmark, Layers3, Search, X } from "lucide-react";
 
 export const workspaceViews = [
+  { page: "Overview", label: "Overview", detail: "See liquidity, campaigns and recent activity", icon: LayoutDashboard },
   { page: "Market", label: "Markets", detail: "Search and compare funded campaigns", icon: Grid2X2 },
   { page: "Positions", label: "Portfolio", detail: "Manage positions and claim rewards", icon: Layers3 },
   { page: "Issuer desk", label: "Business", detail: "Apply for issuer access or manage campaigns", icon: Landmark },
