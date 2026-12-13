@@ -1,11 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Clock3, Grid2X2, Layers3, List, Radio, Search, Wallet } from "lucide-react";
-import { AmbientScene } from "../ambient-scene";
+import { ArrowRight, ArrowUpRight, CalendarDays, CircleCheck, Grid2X2, List, Search } from "lucide-react";
+import { DashboardHero, DashboardPoolPicker, DashboardRail } from "./dashboard";
 import { explorer, type CampaignView, type MarketChoice, type MarketView, type ReportingView } from "../../lib/view";
 import { abbreviated, dateLabel, format, reward, timeLabel, usage } from "./display";
-import "./overview.css";
 
 const eventLabels = {
   fund: "Campaign funded",
@@ -36,7 +35,6 @@ type Props = {
 export function Overview({ market, catalog, choices, marketId, reporting, reportError, catalogIncomplete, motion,
   busy, choose, browse, portfolio, activity, reports, select }: Props) {
   const [panel, setPanel] = useState<"Campaigns" | "Positions" | "Analytics">("Campaigns");
-  const [metric, setMetric] = useState<"locked" | "available">("locked");
   const [list, setList] = useState(false);
   const [query, setQuery] = useState("");
   const positions = [...(market?.positions ?? [])].sort((a, b) => a.maturesAt - b.maturesAt);
@@ -50,39 +48,20 @@ export function Overview({ market, catalog, choices, marketId, reporting, report
   const available = open.filter(({ entry }) => entry.pool.id === marketId)
     .reduce((sum, { campaign }) => sum + BigInt(campaign.availableUnits), 0n);
   const recent = reporting?.activity.slice(0, 4) ?? [];
-  const value = market ? format.format(metric === "locked" ? locked : available) : "—";
 
   return <div className="overview">
-    <section className="overview-hero motion-stage" aria-labelledby="overview-title">
-      {motion && <AmbientScene className="workspace-wave" />}
-      <h1 id="overview-title">Overview</h1>
-      <div className="overview-readout">
-        <div className="overview-total">
-          <span className="overview-icon" aria-hidden><Layers3 size={24} /></span>
-          <div aria-live="polite">
-            <p>{metric === "locked" ? "Committed liquidity" : "Remaining open capacity"}</p>
-            <div key={metric} className="overview-amount motion-enter"><strong>{value}</strong><small>LP</small></div>
-          </div>
-        </div>
-        <div className="overview-meta">
-          <label><Wallet size={17} aria-hidden /><span>Selected pool<select aria-label="Preprod market" value={marketId}
-            disabled={busy || !choices.length} onChange={event => choose(event.target.value)}>
-            {choices.length ? choices.map(({ id, pair }) => <option key={id} value={id}>{pair}</option>) : <option value={marketId}>Loading pool…</option>}
-          </select></span></label>
-          <div><Radio size={17} aria-hidden /><span>Network<strong>Cardano Preprod</strong></span></div>
-          <div><CircleCheck size={17} aria-hidden /><span>DEX<strong>{market?.pool.dex ?? "—"}</strong></span></div>
-        </div>
-      </div>
-      <div className="overview-allocation" role="group" aria-label="LP allocation for the selected pool">
-        <button type="button" className="overview-segment" data-tone="locked" aria-pressed={metric === "locked"}
-          onClick={() => setMetric("locked")}><span>Locked now</span><strong><CircleCheck size={15} aria-hidden />{market ? format.format(locked) + " LP" : "—"}</strong></button>
-        <button type="button" className="overview-segment" data-tone="available" aria-pressed={metric === "available"}
-          onClick={() => setMetric("available")}><span>Open capacity</span><strong><Layers3 size={15} aria-hidden />{market ? format.format(available) + " LP" : "—"}</strong></button>
-        <button type="button" className="overview-segment" data-tone="maturity" onClick={() => setPanel("Positions")}>
-          <span>Next maturity</span><strong><Clock3 size={15} aria-hidden />{locking && market ? timeLabel(locking.maturesAt - market.tip.time) : "—"}</strong></button>
-        <button type="button" className="overview-commit button primary" disabled={busy} onClick={browse}>Explore markets <ArrowRight size={15} aria-hidden /></button>
-      </div>
-    </section>
+    <DashboardHero title="Overview" motion={motion} metrics={[
+      ["Committed liquidity", market ? format.format(locked) + " LP" : "—"],
+      ["Remaining open capacity", market ? format.format(available) + " LP" : "—"],
+    ]} meta={<>
+      <DashboardPoolPicker choices={choices} marketId={marketId} disabled={busy} choose={choose} />
+      <div><CircleCheck size={17} aria-hidden /><span>DEX<strong>{market?.pool.dex ?? "—"}</strong></span></div>
+    </>} extra={{
+      label: "Next maturity", value: locking && market ? timeLabel(locking.maturesAt - market.tip.time) : "—",
+      open: () => setPanel("Positions"),
+    }} action={<button type="button" className="overview-commit button primary" disabled={busy} onClick={browse}>
+      Explore markets <ArrowRight size={15} aria-hidden />
+    </button>} />
 
     <div className="overview-panels">
       <section className="overview-work" aria-label="Overview panels">
@@ -138,18 +117,15 @@ export function Overview({ market, catalog, choices, marketId, reporting, report
           </>}
         </div>
       </section>
-      <aside className="overview-activity" aria-labelledby="overview-activity-title">
-        <div className="overview-activity-tab"><h2 id="overview-activity-title">Activity</h2></div>
-        <div className="overview-panel">
-          <div className="overview-activity-heading"><span><CalendarDays size={16} aria-hidden />Recent transactions</span><strong>{recent.length}</strong></div>
-          {recent.length ? <ul className="activity-stack">{recent.map(event => <li key={event.tx} data-tone={event.action}>
-            <a href={explorer + "/transaction/" + event.tx} target="_blank" rel="noreferrer">{eventLabels[event.action]} <ArrowUpRight size={15} aria-hidden /></a>
-            <time dateTime={new Date(event.time).toISOString()}>{dateLabel(event.time)}</time>
-          </li>)}</ul> : <p className="overview-empty">{reportError ? "Activity is temporarily unavailable." :
-            reporting ? "No transactions indexed for this pool yet." : "Loading Preprod activity…"}</p>}
-          <button type="button" className="button text" disabled={busy} onClick={activity}>All activity <ArrowRight size={14} aria-hidden /></button>
-        </div>
-      </aside>
+      <DashboardRail title="Activity">
+        <div className="overview-activity-heading"><span><CalendarDays size={16} aria-hidden />Recent transactions</span><strong>{recent.length}</strong></div>
+        {recent.length ? <ul className="activity-stack">{recent.map(event => <li key={event.tx} data-tone={event.action}>
+          <a href={explorer + "/transaction/" + event.tx} target="_blank" rel="noreferrer">{eventLabels[event.action]} <ArrowUpRight size={15} aria-hidden /></a>
+          <time dateTime={new Date(event.time).toISOString()}>{dateLabel(event.time)}</time>
+        </li>)}</ul> : <p className="overview-empty">{reportError ? "Activity is temporarily unavailable." :
+          reporting ? "No transactions indexed for this pool yet." : "Loading Preprod activity…"}</p>}
+        <button type="button" className="button text" disabled={busy} onClick={activity}>All activity <ArrowRight size={14} aria-hidden /></button>
+      </DashboardRail>
     </div>
   </div>;
 }
